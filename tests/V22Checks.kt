@@ -28,7 +28,7 @@ fun main() {
     v22("separate application identity label icon and version") {
         check(root.getAttribute("package") == "jp.seaside.directtalk")
         check(!root.hasAttributeNS(ns, "sharedUserId"))
-        check(root.getAttributeNS(ns, "versionCode") == "41" && root.getAttributeNS(ns, "versionName") == "0.41")
+        check(root.getAttributeNS(ns, "versionCode") == "42" && root.getAttributeNS(ns, "versionName") == "0.42")
         check(app.getAttributeNS(ns, "label") == "Direct Talk for Muse")
         check(app.getAttributeNS(ns, "icon") == "@mipmap/ic_launcher")
     }
@@ -60,7 +60,7 @@ fun main() {
     }
     v22("runtime BuildConfig matches application identity and version") {
         check(BuildConfig.APPLICATION_ID == "jp.seaside.directtalk")
-        check(BuildConfig.VERSION_CODE == 41 && BuildConfig.VERSION_NAME == "0.41")
+        check(BuildConfig.VERSION_CODE == 42 && BuildConfig.VERSION_NAME == "0.42")
     }
     v22("API26 adaptive launcher black background and safe white circle") {
         val sdk = manifest.getElementsByTagName("uses-sdk").item(0) as org.w3c.dom.Element
@@ -133,7 +133,7 @@ fun main() {
         check("Direct Talk for Muse v\u0024{BuildConfig.VERSION_NAME} (\u0024{BuildConfig.VERSION_CODE})\", 12f))\n        body.item(label(\"$notice\", 12f))" in settings)
         val step1 = activity.substringAfter("private fun buildOnboarding()").substringAfter("1 -> {").substringBefore("2 -> {")
         check(notice in step1)
-        check(notice in File("README.md").readText().substringBefore("## いちばん簡単な導入"))
+        check(notice in File("README.md").readText().substringBefore("ビルド:"))
     }
     v22("overlay removed while window tier and resize rebuild remain") {
         check(listOf("layoutDiag", "updateLayoutDiag", "windowWidthDp").none { it in activity })

@@ -43,9 +43,9 @@ fun main() {
     }
     check39("manifest version 39, 14 permissions") {
         val m = File("AndroidManifest.xml").readText()
-        expect39("versionCode=\"41\"" in m && "versionName=\"0.41\"" in m)
+        expect39("versionCode=\"42\"" in m && "versionName=\"0.42\"" in m)
         expect39(m.split("uses-permission").size - 1 == 14)
-        expect39("direct-talk-v0.41.apk" in File("build.sh").readText())
+        expect39("direct-talk-v0.42.apk" in File("build.sh").readText())
     }
     println("V39 checks: $count39")
 }

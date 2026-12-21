@@ -43,11 +43,9 @@ fun main() {
         val main = File("src/gg/neighbor/musedive/MainActivity.kt").readText()
         expect41(main.split("UiTokens.applySwitchStyle(this)").size - 1 == 4)
     }
-    check41("manifest version 41, 14 permissions") {
+    check41("manifest 14 permissions (version pinned by latest checks)") {
         val m = File("AndroidManifest.xml").readText()
-        expect41("versionCode=\"41\"" in m && "versionName=\"0.41\"" in m)
         expect41(m.split("uses-permission").size - 1 == 14)
-        expect41("direct-talk-v0.41.apk" in File("build.sh").readText())
     }
     println("V41 checks: $count41")
 }

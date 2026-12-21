@@ -64,8 +64,8 @@ fun main() {
     }
     check36("service gates bypass only for explicit command") {
         val s = File("src/gg/neighbor/musedive/link/MuseLinkService.kt").readText()
-        expect36("(app.activityVisible || modeSwitch)" in s)
-        expect36("app.activityVisible || modeSwitch," in s)
+        expect36("(app.activityVisible || modeSwitch || assistTrigger)" in s)
+        expect36("app.activityVisible || modeSwitch || assistTrigger," in s)
         expect36("putExtra(\"modeSwitch\", modeSwitch)" in s)
     }
     check36("mic fgs retained across transition and released terminal") {
@@ -77,13 +77,13 @@ fun main() {
     check36("activity wires explicit gate and screen label") {
         val a = File("src/gg/neighbor/musedive/MainActivity.kt").readText()
         expect36("beginVoice(modeSwitch = true)" in a)
-        expect36("beginAutomaticPtt(modeSwitch = origin)" in a)
-        expect36("gate=explicit-command" in a)
+        expect36("beginAutomaticPtt(modeSwitch = origin, assist = assist)" in a)
+        expect36("\"explicit-command\"" in a)
         expect36("auto.modeSwitchOrigin" in a)
     }
     check36("manifest version 39 permissions 14") {
         val m = File("AndroidManifest.xml").readText()
-        expect36("versionCode=\"41\"" in m && "versionName=\"0.41\"" in m)
+        expect36("versionCode=\"42\"" in m && "versionName=\"0.42\"" in m)
         expect36(m.split("uses-permission").size - 1 == 14)
         expect36("USE_FULL_SCREEN_INTENT" !in m && "SYSTEM_ALERT_WINDOW" !in m)
     }

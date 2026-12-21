@@ -86,6 +86,9 @@ class MuseLinkService : Service() {
     // transition so starting the next mic user screen-off needs no
     // background mic-FGS promotion. Bounded; released on use/expiry.
     @Volatile private var micRetainUntilMs = 0L
+    // v0.42: session whose automatic PTT completion opened the bounded
+    // mic-retention window for a consecutive pocket trigger.
+    @Volatile private var micRetainSessionId = -1L
     @Volatile private var quitting = false
     @Volatile private var destroyed = false
     // Set the moment QUIT/FORGET arrives, before the serialized action runs:
@@ -158,6 +161,7 @@ class MuseLinkService : Service() {
         val pttId = intent?.getLongExtra("pttSession", -1) ?: -1
         val automatic = action == PTT_PROBE && intent?.getBooleanExtra("automaticPtt", false) == true
         val modeSwitch = intent?.getBooleanExtra("modeSwitch", false) == true
+        val assistTrigger = intent?.getBooleanExtra("assistTrigger", false) == true
         if (action in setOf(PTT_STOP, PTT_PROBE_CANCEL)) {
             if (pttSession.request(pttId, if (action == PTT_STOP) StopReason.USER_STOP else StopReason.USER_CANCEL))
                 pttRecorder?.unblock()
@@ -169,7 +173,7 @@ class MuseLinkService : Service() {
         if (probeActive && action in setOf(PAIR, STOP_PAIR, RECONNECT, REFRESH)) {
             app.status.event("PTT: BUSY"); return START_NOT_STICKY
         }
-        if (action == PTT_PROBE && !startReservation.reserve(PttStartReservation.Owner.PTT) { pttEligible(replaceSpeech = true, automatic = automatic, modeSwitch = modeSwitch) }) {
+        if (action == PTT_PROBE && !startReservation.reserve(PttStartReservation.Owner.PTT) { pttEligible(replaceSpeech = true, automatic = automatic, modeSwitch = modeSwitch, assistTrigger = assistTrigger) }) {
             if (modeSwitch) releaseMicRetentionInternal("ptt-rejected")
             rejectPttStart(automatic)
             if (!app.status.running.value) stopSelf()
@@ -183,12 +187,12 @@ class MuseLinkService : Service() {
         // Permission checks and typed FGS promotion precede every worker/audio initialization.
         if (action == VOICE_TEST) {
             if (!startReservation.reserve(PttStartReservation.Owner.VOICE) {
-                !quitting && !destroyed && (app.activityVisible || modeSwitch) && !app.status.voiceActive.value && !voiceOwner.busy && (!probeActive || speechControl.pending) &&
+                !quitting && !destroyed && (app.activityVisible || modeSwitch || assistTrigger) && !app.status.voiceActive.value && !voiceOwner.busy && (!probeActive || speechControl.pending) &&
                 app.status.voiceAudioClosed.value && app.pairing.paired.value && !app.status.pairingActive.value &&
                 checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
                 (Build.VERSION.SDK_INT < 31 || checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED)
             }) {
-                app.status.event("Voice: START_REJECTED visible=${app.activityVisible} gate=${if (modeSwitch) "explicit-command" else "visible"}")
+                app.status.event("Voice: START_REJECTED visible=${app.activityVisible} gate=${when { modeSwitch -> "explicit-command"; assistTrigger -> "assist-trigger"; else -> "visible" }}")
                 if (!app.status.running.value) stopSelf()
                 return START_NOT_STICKY
             }
@@ -241,7 +245,7 @@ class MuseLinkService : Service() {
             try {
                 if (!quitting && !destroyed) when (action) {
                     PAIR -> startPairing()
-                    PTT_PROBE -> startPtt(automatic, modeSwitch)
+                    PTT_PROBE -> startPtt(automatic, modeSwitch, assistTrigger)
                     PTT_PROBE_CANCEL, PTT_STOP -> Unit
                     PTT_RETRY -> {
                         val retry = pttSession.retry(pttId)
@@ -501,14 +505,17 @@ class MuseLinkService : Service() {
         }
     }
 
-    private fun pttEligible(session: GadgetSession? = connection?.session, replaceSpeech: Boolean = false, automatic: Boolean = false, modeSwitch: Boolean = false): Boolean {
+    private fun pttEligible(session: GadgetSession? = connection?.session, replaceSpeech: Boolean = false, automatic: Boolean = false, modeSwitch: Boolean = false, assistTrigger: Boolean = false): Boolean {
         if (automatic) return !quitting && !destroyed && PttRecordingConditions(
             app.pairing.paired.value,
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
                 (Build.VERSION.SDK_INT < 31 || (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED &&
                     checkSelfPermission(Manifest.permission.BLUETOOTH_ADVERTISE) == PackageManager.PERMISSION_GRANTED)) &&
                 (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED),
-            app.activityVisible || modeSwitch, app.status.voiceActive.value || voiceOwner.busy || !app.status.voiceAudioClosed.value ||
+            // v0.42: an assist/voice-command trigger is an explicit user
+            // action, like the v0.36 mode-switch command; it may start
+            // with the screen off. Manual/launcher paths still need visible.
+            app.activityVisible || modeSwitch || assistTrigger, app.status.voiceActive.value || voiceOwner.busy || !app.status.voiceAudioClosed.value ||
                 app.status.voiceSnapshot.value.phase != VoicePhase.IDLE,
             peripheral != null || app.status.pairingActive.value, probeActive,
             android.os.SystemClock.elapsedRealtime() < app.status.pttProbe.value.retryAfterMs, pttSession.snapshot.phase).allowed
@@ -543,6 +550,27 @@ class MuseLinkService : Service() {
             // screen-off without background mic-FGS promotion. Release
             // at the terminal phase unless a switch is queued/retained.
             val phase = pttSession.snapshot.phase
+            // v0.42: after an automatic PTT turn completes, keep the mic
+            // FGS type for a bounded window so a consecutive pocket
+            // trigger needs no background mic-FGS promotion (which the
+            // OS can block screen-off). Once per session; the expiry
+            // below releases it. Tradeoff: mic indicator may stay up to
+            // 180s after the turn, bounded like the v0.36 retention.
+            if (phase in setOf(PttPhase.COMPLETED, PttPhase.IDLE) &&
+                pttSession.snapshot.automatic && foreground.types.microphone &&
+                micRetainSessionId != pttSession.snapshot.sessionId &&
+                app.status.pendingModeSwitch.value == null) {
+                micRetainSessionId = pttSession.snapshot.sessionId
+                micRetainUntilMs = android.os.SystemClock.elapsedRealtime() + 180_000
+                app.status.event("FGS: mic-retained reason=auto-ptt-window visible=${app.activityVisible}")
+                scope.launch {
+                    delay(180_000)
+                    if (android.os.SystemClock.elapsedRealtime() >= micRetainUntilMs &&
+                        app.status.pendingModeSwitch.value == null &&
+                        pttSession.snapshot.phase in setOf(PttPhase.IDLE, PttPhase.COMPLETED, PttPhase.RETRY_PENDING))
+                        actions.trySend { releaseMicRetentionInternal("auto-ptt-window-expired") }
+                }
+            }
             if (phase in setOf(PttPhase.IDLE, PttPhase.COMPLETED, PttPhase.RETRY_PENDING) &&
                 !app.status.voiceActive.value && app.status.pendingModeSwitch.value == null &&
                 android.os.SystemClock.elapsedRealtime() >= micRetainUntilMs && foreground.types.microphone) {
@@ -553,7 +581,7 @@ class MuseLinkService : Service() {
     }
 
     private fun releaseMicRetentionInternal(reason: String) {
-        micRetainUntilMs = 0L
+        micRetainUntilMs = 0L; micRetainSessionId = -1L
         if (!quitting && !destroyed && !app.status.voiceActive.value && pttRecorder == null) {
             foreground.voice(false); foreground.capture(false)
             app.status.event("FGS: mic-released reason=$reason")
@@ -595,11 +623,11 @@ class MuseLinkService : Service() {
     }
 
     @OptIn(DelicateCoroutinesApi::class)
-    private fun startPtt(automatic: Boolean = false, modeSwitch: Boolean = false) {
-        if (!pttEligible(automatic = automatic, modeSwitch = modeSwitch)) {
+    private fun startPtt(automatic: Boolean = false, modeSwitch: Boolean = false, assistTrigger: Boolean = false) {
+        if (!pttEligible(automatic = automatic, modeSwitch = modeSwitch, assistTrigger = assistTrigger)) {
             foreground.capture(false)
             if (modeSwitch) releaseMicRetentionInternal("ptt-rejected")
-            app.status.event("PTT: rejected visible=${app.activityVisible} gate=${if (modeSwitch) "explicit-command" else "visible"}")
+            app.status.event("PTT: rejected visible=${app.activityVisible} gate=${when { modeSwitch -> "explicit-command"; assistTrigger -> "assist-trigger"; else -> "visible" }}")
             rejectPttStart(automatic); return
         }
         val id = pttSession.begin(app.ui.voiceUseBluetooth, automatic) ?: run {
@@ -920,14 +948,14 @@ class MuseLinkService : Service() {
             private set
         fun retainMicForModeSwitch() { instance?.retainMicForModeSwitchInternal() }
         fun releaseMicRetention() { instance?.let { it.actions.trySend { it.releaseMicRetentionInternal("mode-switch-done") } } }
-        fun start(context: Context, action: String = START, pttSessionId: Long = -1, automaticPtt: Boolean = false, modeSwitch: Boolean = false): Boolean {
+        fun start(context: Context, action: String = START, pttSessionId: Long = -1, automaticPtt: Boolean = false, modeSwitch: Boolean = false, assistTrigger: Boolean = false): Boolean {
             if (action == VOICE_EXTEND) { instance?.extendVoiceControl(); return true }
             if (action == PTT_SPEAK_STOP) { instance?.stopSpeechControl(); return true }
             val alive = instance
             return dispatchServiceControl(action == PTT_DISCARD, alive != null,
                 control = { alive?.discardPttControl(pttSessionId) },
                 start = { runCatching { context.startForegroundService(Intent(context, MuseLinkService::class.java)
-                    .setAction(action).putExtra("pttSession", pttSessionId).putExtra("automaticPtt", automaticPtt).putExtra("modeSwitch", modeSwitch)) }.isSuccess })
+                    .setAction(action).putExtra("pttSession", pttSessionId).putExtra("automaticPtt", automaticPtt).putExtra("modeSwitch", modeSwitch).putExtra("assistTrigger", assistTrigger)) }.isSuccess })
         }
         // A dynamic non-exported receiver exists only while this Service is alive. A stale
         // notification stop action cannot instantiate a Service or reconnect the normal link.

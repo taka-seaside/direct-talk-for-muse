@@ -66,7 +66,7 @@ fun main() {
     }
     check29("grace firing while stopped defers to resume") {
         val activity = File("src/gg/neighbor/musedive/MainActivity.kt").readText()
-        expect29("if ((!started || !resumed) && !auto.modeSwitchOrigin)" in activity)
+        expect29("if ((!started || !resumed) && !auto.modeSwitchOrigin && !auto.assistOrigin)" in activity)
         expect29("auto.deferGrace(SystemClock.elapsedRealtime())" in activity)
         expect29("hasPendingRedial = auto.pending" in activity)
         expect29("close deferred reason=" in activity)
@@ -85,8 +85,8 @@ fun main() {
         expect29("fun switchThumbDrawable(context: Context)" in tokens)
     }
     check29("version owners") {
-        expect29("versionCode=\"41\"" in File("AndroidManifest.xml").readText())
-        expect29("direct-talk-v0.41.apk" in File("build.sh").readText())
+        expect29("versionCode=\"42\"" in File("AndroidManifest.xml").readText())
+        expect29("direct-talk-v0.42.apk" in File("build.sh").readText())
     }
     println("V29Checks: $count29 PASS")
 }

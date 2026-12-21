@@ -94,13 +94,12 @@ fun main() {
         expect27("diagnosticMore.isEnabled = state.settingsAccess == SettingsAccess.OPEN" in activity)
     }
     check27("fallback observation is recorded") {
-        // Development log is not part of the public repository; check only when present.
-        val listFile = File("UI-FIX-LIST-2026-12-20.md")
-        expect27(!listFile.exists() || "19:11ごろ、続けてPTTを起動した際に本体マイクへフォールバック" in listFile.readText())
+        val list = File("UI-FIX-LIST-2026-12-20.md").readText()
+        expect27("19:11ごろ、続けてPTTを起動した際に本体マイクへフォールバック" in list)
     }
     check27("version owners") {
-        expect27("versionCode=\"41\"" in File("AndroidManifest.xml").readText())
-        expect27("direct-talk-v0.41.apk" in File("build.sh").readText())
+        expect27("versionCode=\"42\"" in File("AndroidManifest.xml").readText())
+        expect27("direct-talk-v0.42.apk" in File("build.sh").readText())
     }
     println("V27Checks: $count27 PASS")
 }

@@ -85,9 +85,9 @@ fun main() {
         val callAudio = File("src-java/jp/seaside/pibridge/CallAudio.java").readText()
         expect31("routeAttempts=" in callAudio && "routeOutcome=" in callAudio && "began+4000" in callAudio)
     }
-    check31("version is 0.41 everywhere") {
-        expect31("versionCode=\"41\"" in File("AndroidManifest.xml").readText())
-        expect31("direct-talk-v0.41.apk" in File("build.sh").readText())
+    check31("version is 0.42 everywhere") {
+        expect31("versionCode=\"42\"" in File("AndroidManifest.xml").readText())
+        expect31("direct-talk-v0.42.apk" in File("build.sh").readText())
     }
     println("PASS: $count31 v0.31 checks.")
 }

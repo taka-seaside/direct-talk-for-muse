@@ -22,8 +22,14 @@ class AutoCallController(
     var pending = false; private set
     var lastReason = "none"; private set
     /** v0.36: grace/pending came from an explicit set_mode command, so it
-     *  may fire with the screen off. Glasses/launcher auto-start may not. */
+     *  may fire with the screen off. */
     var modeSwitchOrigin = false; private set
+    /** v0.42: grace/pending came from an assist/voice-command trigger
+     *  (glasses/earbuds), an explicit user action, so it may also fire
+     *  with the screen off in a pocket. Launcher/main/history launches
+     *  still wait for resume, so opening the app by hand never records
+     *  from a paused state. */
+    var assistOrigin = false; private set
     private var deadline = 0L
     private var pendingSince = 0L
     private var pendingLimitMs = PENDING_LIMIT_MS
@@ -67,8 +73,8 @@ class AutoCallController(
         lastReason = reason
         return true
     }
-    fun launch(fresh: Boolean, launcherRestart: Boolean, notificationIntent: Boolean, c: Conditions, now: Long): Boolean {
-        if (fresh || launcherRestart) modeSwitchOrigin = false
+    fun launch(fresh: Boolean, launcherRestart: Boolean, notificationIntent: Boolean, c: Conditions, now: Long, assist: Boolean = false): Boolean {
+        if (fresh || launcherRestart) { modeSwitchOrigin = false; assistOrigin = assist }
         if (notificationIntent) {
             cancelGrace("notification"); consumed = true; lastReason = "notification"
             return false
@@ -81,17 +87,22 @@ class AutoCallController(
             // starts when the previous turn completes.
             consumed = true; gracePending = false; graceDeferred = false
             if (c.pttBusy && c.transientBlocked) return pend(now, c, "pending-ptt-busy")
-            pending = false
+            pending = false; assistOrigin = false
             lastReason = "blocked-busy"
             return false
         }
-        if (launcherRestart && gracePending) { lastReason = "grace-already"; return false }
-        if (launcherRestart) { consumed = false; graceDeferred = false; pending = false }
+        // v0.42: a fresh trigger while the grace is deferred (screen off)
+        // is a new explicit request, not a duplicate. The old code
+        // consumed it as grace-already, then resumeGrace expired the
+        // deferred grace and the app sat at standby (3rd-trigger report).
+        if (launcherRestart && gracePending && !(graceDeferred && assist)) { lastReason = "grace-already"; return false }
+        if (launcherRestart) { consumed = false; graceDeferred = false; pending = false; gracePending = false }
         if ((!fresh && !launcherRestart) || consumed) { lastReason = if (consumed) "consumed" else "not-a-launch"; return false }
         consumed = true
         if (c.eligible) return scheduleGrace(now, "grace")
         lastReason = "blocked-" + c.blockedReason()
         if (c.transientBlocked) return pend(now, c, "pending-" + c.blockedReason())
+        assistOrigin = false
         return false
     }
     /**
@@ -103,7 +114,7 @@ class AutoCallController(
      * cleanup-tail active flag alone does not count as in-call.
      */
     fun toggleOn(c: Conditions, now: Long, inCall: Boolean = false): Boolean {
-        modeSwitchOrigin = false
+        modeSwitchOrigin = false; assistOrigin = false
         if (inCall || c.inProgress) {
             consumed = true
             gracePending = false; graceDeferred = false
@@ -127,6 +138,7 @@ class AutoCallController(
      * the toggle; [Conditions.auto] must already reflect it.
      */
     fun queueModeSwitchPtt(c: Conditions, now: Long): Boolean {
+        assistOrigin = false
         if (gracePending) { lastReason = "grace-already"; return false }
         consumed = true
         val scheduled = if (c.eligible) scheduleGrace(now, "grace-mode-switch-ptt")
@@ -140,15 +152,15 @@ class AutoCallController(
     /** Re-check a pending launch after state changes (cleanup done, resume, grant). */
     fun retry(c: Conditions, now: Long): Boolean {
         if (!pending) return false
-        if (now - pendingSince > pendingLimitMs) { pending = false; modeSwitchOrigin = false; lastReason = "pending-expired"; return false }
-        if (c.inProgress && !(c.pttBusy && c.transientBlocked)) { pending = false; modeSwitchOrigin = false; lastReason = "pending-dropped-busy"; return false }
-        if (!c.auto || !c.paired || !c.main) { pending = false; modeSwitchOrigin = false; lastReason = "pending-dropped-" + c.blockedReason(); return false }
+        if (now - pendingSince > pendingLimitMs) { pending = false; modeSwitchOrigin = false; assistOrigin = false; lastReason = "pending-expired"; return false }
+        if (c.inProgress && !(c.pttBusy && c.transientBlocked)) { pending = false; modeSwitchOrigin = false; assistOrigin = false; lastReason = "pending-dropped-busy"; return false }
+        if (!c.auto || !c.paired || !c.main) { pending = false; modeSwitchOrigin = false; assistOrigin = false; lastReason = "pending-dropped-" + c.blockedReason(); return false }
         if (!c.eligible) { lastReason = "pending-" + c.blockedReason(); return false }
         return scheduleGrace(now, "grace-retry")
     }
     fun cancelGrace(reason: String = "user") {
         gracePending = false; graceDeferred = false; pending = false; autoOrigin = false
-        modeSwitchOrigin = false
+        modeSwitchOrigin = false; assistOrigin = false
         lastReason = "cancel-$reason"
     }
     /** Settings entry cancels the current state explicitly (v0.27): the
@@ -161,8 +173,9 @@ class AutoCallController(
     }
     /** Activity paused during grace (Flip closed etc.): keep the intent, restart grace on resume. */
     fun deferGrace(now: Long = 0L) {
-        // Explicit mode-switch grace fires screen-off; never defer it.
-        if (modeSwitchOrigin) return
+        // Explicit mode-switch / assist-trigger grace fires screen-off;
+        // never defer it (v0.36 / v0.42).
+        if (modeSwitchOrigin || assistOrigin) return
         if (gracePending && !graceDeferred) { graceDeferred = true; deferredSince = now; lastReason = "grace-deferred" }
     }
     fun resumeGrace(now: Long): Boolean {
@@ -179,10 +192,10 @@ class AutoCallController(
         if (!c.eligible) {
             lastReason = "start-blocked-" + c.blockedReason()
             if (c.transientBlocked) pend(now, c, "pending-" + c.blockedReason())
-            else modeSwitchOrigin = false
+            else { modeSwitchOrigin = false; assistOrigin = false }
             return false
         }
-        modeSwitchOrigin = false
+        modeSwitchOrigin = false; assistOrigin = false
         autoOrigin = true; finishConsumed = false; hadAudioReady = false
         lastReason = "start"
         return true

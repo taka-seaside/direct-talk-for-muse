@@ -120,7 +120,7 @@ class MainActivity : Activity() {
     private var voiceSetupMessage: String? = null
     private var voiceSetupRoleRequestedAtMs = 0L
     private val graceStart = Runnable {
-        if ((!started || !resumed) && !auto.modeSwitchOrigin) {
+        if ((!started || !resumed) && !auto.modeSwitchOrigin && !auto.assistOrigin) {
             // Trigger arrived while the activity was stopped/paused (cover
             // closed, screen off): keep the launch intent and restart the
             // grace on resume instead of silently dropping it (v0.29).
@@ -129,11 +129,13 @@ class MainActivity : Activity() {
             render()
         } else if (run {
             val origin = auto.modeSwitchOrigin
+            val assist = auto.assistOrigin
             val taken = auto.takeStart(conditions(), SystemClock.elapsedRealtime())
             if (taken) {
-                val ok = if (mode == UiMode.CALL) beginVoice() else beginAutomaticPtt(modeSwitch = origin)
+                val ok = if (mode == UiMode.CALL) beginVoice(assist = assist)
+                    else beginAutomaticPtt(modeSwitch = origin, assist = assist)
                 if (!ok) auto.startFailed()
-                app.status.event("Auto: start mode=$mode started=$ok screen=${modeSwitchScreenLabel(resumed)} gate=${if (origin) "explicit-command" else "auto-start"}")
+                app.status.event("Auto: start mode=$mode started=$ok screen=${modeSwitchScreenLabel(resumed)} gate=${when { origin -> "explicit-command"; assist -> "assist-trigger"; else -> "auto-start" }}")
             }
             taken
         }) {
@@ -902,8 +904,9 @@ class MainActivity : Activity() {
         // Recreation (fresh=false, not a new intent) must never re-dial, even though
         // the original launcher intent is still attached.
         val relaunch = isNewIntent && kind in listOf("launcher", "main", "assist", "history")
-        val scheduled = auto.launch(fresh, relaunch, suppress, conditions(), SystemClock.elapsedRealtime())
-        app.status.event("Auto: launch kind=$kind fresh=$fresh relaunch=$relaunch suppress=$suppress ${autoDiag()} -> ${auto.lastReason}")
+        val scheduled = auto.launch(fresh, relaunch, suppress, conditions(), SystemClock.elapsedRealtime(),
+            assist = kind == "assist")
+        app.status.event("Auto: launch kind=$kind fresh=$fresh relaunch=$relaunch suppress=$suppress origin=${if (kind == "assist") "assist-trigger" else "launcher"} ${autoDiag()} -> ${auto.lastReason}")
         if (scheduled) {
             handler.removeCallbacks(graceStart); handler.postDelayed(graceStart, 1500)
         }
@@ -1044,11 +1047,12 @@ class MainActivity : Activity() {
         if (selected == UiMode.PTT) autoConnectNormal()
         render()
     }
-    private fun beginAutomaticPtt(modeSwitch: Boolean = false): Boolean {
+    private fun beginAutomaticPtt(modeSwitch: Boolean = false, assist: Boolean = false): Boolean {
         autoPtt.begin(app.status.pttProbe.value, app.status.automaticPttRejections.value)
         // Grace has been consumed; the recording-only Service preflight is independent of normal link.
         app.status.autoGrace.value = false
-        val ok = MuseLinkService.start(this, MuseLinkService.PTT_PROBE, automaticPtt = true, modeSwitch = modeSwitch)
+        val ok = MuseLinkService.start(this, MuseLinkService.PTT_PROBE, automaticPtt = true,
+            modeSwitch = modeSwitch, assistTrigger = assist)
         if (!ok) autoPtt.clear()
         return ok
     }
@@ -1104,7 +1108,7 @@ class MainActivity : Activity() {
                 .setNegativeButton("戻る", null).show()
         else action(MuseLinkService.PTT_RETRY)
     }
-    private fun beginVoice(afterRequest: Boolean = false, modeSwitch: Boolean = false): Boolean {
+    private fun beginVoice(afterRequest: Boolean = false, modeSwitch: Boolean = false, assist: Boolean = false): Boolean {
         val required = listOf(Manifest.permission.RECORD_AUDIO) + bluetoothPermissions() + notificationPermissions()
         val missing = required.filterNot(::granted)
         if (missing.isNotEmpty()) {
@@ -1113,7 +1117,7 @@ class MainActivity : Activity() {
             return false
         }
         if (!app.pairing.paired.value || app.status.pairingActive.value || app.status.voiceActive.value || !app.status.voiceAudioClosed.value || app.status.pttProbe.value.active) return false
-        return action(MuseLinkService.VOICE_TEST, modeSwitch = modeSwitch)
+        return action(MuseLinkService.VOICE_TEST, modeSwitch = modeSwitch, assist = assist)
     }
     /** Consider normal link only after the auto-call controller has evaluated the entry. */
     private fun autoConnectNormal(recreated: Boolean = false, allowed: Boolean = true) {
@@ -1137,8 +1141,9 @@ class MainActivity : Activity() {
         if (missing.isNotEmpty()) { notificationAction = selected; requestPermissions(missing.toTypedArray(), 202) }
         else action(selected)
     }
-    private fun action(selected: String, modeSwitch: Boolean = false): Boolean {
-        val ok = MuseLinkService.start(this, selected, app.status.pttProbe.value.sessionId, modeSwitch = modeSwitch)
+    private fun action(selected: String, modeSwitch: Boolean = false, assist: Boolean = false): Boolean {
+        val ok = MuseLinkService.start(this, selected, app.status.pttProbe.value.sessionId,
+            modeSwitch = modeSwitch, assistTrigger = assist)
         if (!ok) toast("サービスを開始できません。アプリを開いた状態で再試行してください")
         return ok
     }
@@ -1424,8 +1429,8 @@ class MainActivity : Activity() {
         assistWakeRequested = false; applyAssistLockPolicy()
         resumed = false; app.activityVisible = false
         // Closing the Flip during grace must not erase the launch intent (v0.12).
-        if (auto.gracePending && !auto.modeSwitchOrigin) { handler.removeCallbacks(graceStart); auto.deferGrace(SystemClock.elapsedRealtime()); app.status.event("Auto: grace deferred by pause") }
-        else if (auto.gracePending) app.status.event("Auto: grace kept screen-off gate=explicit-command")
+        if (auto.gracePending && !auto.modeSwitchOrigin && !auto.assistOrigin) { handler.removeCallbacks(graceStart); auto.deferGrace(SystemClock.elapsedRealtime()); app.status.event("Auto: grace deferred by pause") }
+        else if (auto.gracePending) app.status.event("Auto: grace kept screen-off gate=${if (auto.modeSwitchOrigin) "explicit-command" else "assist-trigger"}")
         super.onPause()
     }
     override fun onDestroy() {
