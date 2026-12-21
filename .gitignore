@@ -1,0 +1,13 @@
+# Build outputs and signing keys — never commit these
+out/
+*.apk
+*.idsig
+debug.keystore
+*.keystore
+
+# Fetched by setup-tools.sh (SHA-256 pinned)
+libs/*.jar
+tools/
+
+__pycache__/
+*.log

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- No settingsActivity: opening OS speech settings must not auto-start a call. -->
+<recognition-service xmlns:android="http://schemas.android.com/apk/res/android" />
