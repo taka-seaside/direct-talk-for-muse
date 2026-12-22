@@ -1,5 +1,7 @@
 # Direct Talk for Muse
 
+![Direct Talk for Muse インフォグラフィック](docs/infographic.jpg)
+
 イヤホンや眼鏡からスマホのアシスタントを呼び出して、自分のMuseと
 プッシュトゥートーク（PTT）／音声通話で話すためのAndroidアプリです。
 スマホ自体をMuse Gadgetとして登録し、Museサーバへ直結します。
