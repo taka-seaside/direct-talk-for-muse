@@ -13,5 +13,6 @@ Display name, model ID, platform and User-Agent prefix retain upstream values to
 
 Dependencies: provided Kotlin 2.4.21, coroutines 1.11.0, serialization 1.13.0, bcprov 1.87,
 OkHttp 5.4.0, Okio 3.16.4, JetBrains annotations 13.0. Their embedded legal resources are included in the APK.
-All source and supplied dependency/compiler jars needed by build.sh live here; JDK 17, Android SDK 35,
-Python 3 and bash are external build prerequisites. No Gradle, network, original checkout or production Pi Bridge tree is required.
+Run ./setup-tools.sh once to fetch the pinned dependency/compiler jars (network required for that step);
+after that, build.sh works offline. JDK 17, Android SDK 35, Python 3 and bash are external build
+prerequisites. No Gradle, original checkout or production Pi Bridge tree is required.

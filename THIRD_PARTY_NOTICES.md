@@ -10,10 +10,10 @@ Code and data this repository is based on. The project itself is licensed under 
 Copyright (c) Meta Platforms, Inc. and affiliates. The license text is the same Apache License 2.0 as [LICENSE](LICENSE).
 
 The Kotlin port follows MuseDive for iPhone's Swift port of the same SDK. Each ported file carries a header naming
-its SDK sources and stating that it was modified. File paths in the table below are the upstream layout;
+its SDK sources and stating that it was modified. File paths in the table below use the upstream layout names;
 in this repository the corresponding sources live under `src/` and `tests/`.
 
-| File in this repository | Based on |
+| File (upstream layout name) | Based on |
 |---|---|
 | `core/src/main/kotlin/.../muse/MuseNoiseException.kt`, `MuseProto.kt`, `MuseEnvelopes.kt`, `MuseNoiseFrame.kt`, `MuseCipherState.kt`, `MuseNoiseHandshake.kt` | `linux/src/musegadget/noise/`, translated and modified |
 | `core/src/main/kotlin/.../muse/MuseTransport.kt`, `MuseControl.kt` | `linux/src/musegadget/noise/` and `link_client.py`, translated and modified |
@@ -39,7 +39,6 @@ in this repository the corresponding sources live under `src/` and `tests/`.
 | Bouncy Castle `bcprov-jdk18on` | Bouncy Castle License (MIT-style) |
 | kotlinx-coroutines, kotlinx-serialization | Apache-2.0 |
 | OkHttp | Apache-2.0 |
-| AndroidX / Jetpack Compose | Apache-2.0 |
 | JUnit | Eclipse Public License 2.0 (tests only) |
 
 ## Avatar renderer
