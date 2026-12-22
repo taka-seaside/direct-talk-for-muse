@@ -666,8 +666,8 @@ class MainActivity : Activity() {
      */
     private fun addVoiceCommandSetup(body: LinearLayout) {
         val section = card()
-        section.item(label("イヤホン・眼鏡から起動できるようにする", 18f), bottomMarginDp = 0)
-        section.item(label("イヤホンや眼鏡のボイスコマンド呼び出しは、デフォルトアシスタント設定とは別の関連付けで決まります。他のアプリに固定されていると、Direct Talkが起動しません。あとで設定画面からも直せるので、ここはスキップしても大丈夫です。", 13f))
+        section.item(label("イヤホン・スマートグラスから起動できるようにする", 18f), bottomMarginDp = 0)
+        section.item(label("イヤホンやスマートグラスのボイスコマンド呼び出しは、デフォルトアシスタント設定とは別の関連付けで決まります。他のアプリに固定されていると、Direct Talkが起動しません。あとで設定画面からも直せるので、ここはスキップしても大丈夫です。", 13f))
         voiceSetupStatus = label("", 14f).also { section.item(it) }
         voiceSetupDetail = button("関連付け先アプリの設定を開く") {
             voiceSetupOtherPackage?.let { pkg ->
@@ -776,7 +776,7 @@ class MainActivity : Activity() {
                     setPadding(dp(20), dp(16), dp(20), dp(16))
                 }
                 hero.item(TextView(this).apply {
-                    text = "眼鏡やイヤホンから、\nそのまま話しかける。"; textSize = 22f
+                    text = "スマートグラスやイヤホンから、\nそのまま話しかける。"; textSize = 22f
                     setTextColor(UiTokens.white); setLineSpacing(0f, 1.25f)
                 }, bottomMarginDp = 0)
                 body.item(hero, bottomMarginDp = 16)
@@ -793,7 +793,7 @@ class MainActivity : Activity() {
                 body.item(button("セットアップをはじめる") { step = 2; showScreen() })
             }
             2 -> {
-                val labels = listOf("マイク：眼鏡・本体からの音声入力", "Bluetooth：眼鏡の音声経路と登録待ち受け", "通知：画面消灯時の操作", "電池最適化の除外：画面消灯時も通話を維持")
+                val labels = listOf("マイク：スマートグラス・本体からの音声入力", "Bluetooth：スマートグラスの音声経路と登録待ち受け", "通知：画面消灯時の操作", "電池最適化の除外：画面消灯時も通話を維持")
                 permissionButtons = labels.mapIndexed { index, value ->
                     body.item(label(value))
                     button("許可する") { requestGroup(index) }.also { body.item(it) }
