@@ -13,8 +13,8 @@
             </aapt:attr>
         </path>
     </group>
-    <path android:fillColor="#1E90FF" android:pathData="M58,35 h4.5 v12 h-4.5 z" />
-    <path android:fillColor="#1E90FF" android:pathData="M65.5,28 h4.5 v26 h-4.5 z" />
-    <path android:fillColor="#1E90FF" android:pathData="M73,21 h4.5 v40 h-4.5 z" />
-    <path android:fillColor="#1E90FF" android:pathData="M80.5,31 h4.5 v20 h-4.5 z" />
+    <path android:fillColor="#1E90FF" android:pathData="M54,39 h4 v10 h-4 z" />
+    <path android:fillColor="#1E90FF" android:pathData="M61,33 h4 v22 h-4 z" />
+    <path android:fillColor="#1E90FF" android:pathData="M68,27 h4 v34 h-4 z" />
+    <path android:fillColor="#1E90FF" android:pathData="M75,35.5 h4 v17 h-4 z" />
 </vector>
