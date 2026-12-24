@@ -9,7 +9,7 @@ The pairing/link protocol code includes portions adapted from the Muse Gadget SD
 added registration profile data (full schema copied verbatim from upstream GadgetTools.kt), guide-only default,
 explicit verification arguments, BLE lifecycle/GATT guards, storage commit checks, diagnostics and forced refresh.
 Crypto primitives, Noise and pairing wire format are retained without algorithm changes.
-Display name, model ID, platform and User-Agent prefix retain upstream values to keep one test variable at a time.
+Model ID, platform and User-Agent prefix retain upstream values. The display name was changed on 2026-12-24 to "Direct Talk (model)" so paired devices are distinguishable in the Muse app.
 
 Dependencies: provided Kotlin 2.4.21, coroutines 1.11.0, serialization 1.13.0, bcprov 1.87,
 OkHttp 5.4.0, Okio 3.16.4, JetBrains annotations 13.0. Their embedded legal resources are included in the APK.

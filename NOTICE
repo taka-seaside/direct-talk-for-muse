@@ -1,7 +1,11 @@
-MuseDive for Android
-Copyright 2026 notef
+Direct Talk for Muse
+Copyright 2026 Direct Talk for Muse contributors
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes software from MuseDive for Android,
+Copyright 2026 notef,
+licensed under the Apache License, Version 2.0.
 
 This product includes software translated from the Muse Gadget SDK
 (https://github.com/facebookincubator/muse-gadget-sdk, commit 6a1630e),
