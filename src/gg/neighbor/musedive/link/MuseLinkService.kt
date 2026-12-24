@@ -815,6 +815,7 @@ class MuseLinkService : Service() {
                     onInvoke = { command, params -> handleInvoke(command, params) },
                     commands = RegistrationProfiles.commands(profile), guide = RegistrationProfiles.GUIDE,
                     forceRefresh = refresh,
+                    displayName = "Direct Talk (${android.os.Build.MODEL})",
                     awaitMaintenance = { while (normalLinkMaintenanceBlocked(pttSession.snapshot.phase)) delay(100) },
                     awaitRefresh = { while (app.status.voiceActive.value || normalLinkMaintenanceBlocked(pttSession.snapshot.phase)) delay(100) },
                     onEvent = app.status::event,

@@ -53,7 +53,7 @@ fun main() = runBlocking {
             put("required", JsonObject(emptyMap())); put("optional", JsonObject(emptyMap())); put("timeout_ms", JsonPrimitive(15000))
         })
         val p = MuseApi.registerParams(record.nodeId, "0.1")
-        check(p.string("display_name") == "MuseDive Android")
+        check(p.string("display_name") == "Direct Talk")
         check(p.string("platform") == "linux")
         check(p.string("model_id") == "musedive-android")
     }

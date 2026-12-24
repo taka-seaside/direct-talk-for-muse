@@ -62,7 +62,7 @@ fun main() {
         check(BuildConfig.APPLICATION_ID == "jp.seaside.directtalk")
         check(BuildConfig.VERSION_CODE == 42 && BuildConfig.VERSION_NAME == "0.42")
     }
-    v22("API26 adaptive launcher black background and safe white circle") {
+    v22("API26 adaptive launcher light background handset and waveform") {
         val sdk = manifest.getElementsByTagName("uses-sdk").item(0) as org.w3c.dom.Element
         check(sdk.getAttributeNS(ns, "minSdkVersion") == "26")
         val icon = xml("res/mipmap-anydpi-v26/ic_launcher.xml")
@@ -72,14 +72,14 @@ fun main() {
             check(element.getAttributeNS(ns, "drawable") == "@drawable/ic_launcher_$layer")
         }
         val background = xml("res/drawable/ic_launcher_background.xml")
-        check((background.getElementsByTagName("solid").item(0) as org.w3c.dom.Element).getAttributeNS(ns, "color") == "#000000")
+        check((background.getElementsByTagName("solid").item(0) as org.w3c.dom.Element).getAttributeNS(ns, "color") == "#F7F8FC")
         val foreground = xml("res/drawable/ic_launcher_foreground.xml")
         check(foreground.documentElement.tagName == "vector")
         for (size in listOf("width", "height")) check(foreground.documentElement.getAttributeNS(ns, size) == "108dp")
         for (size in listOf("viewportWidth", "viewportHeight")) check(foreground.documentElement.getAttributeNS(ns, size) == "108")
-        val path = foreground.getElementsByTagName("path").item(0) as org.w3c.dom.Element
-        check(path.getAttributeNS(ns, "fillColor") == "#FFFFFF")
-        check(path.getAttributeNS(ns, "pathData") == "M54,27 A27,27 0,1 1,54,81 A27,27 0,1 1,54,27 Z")
+        val paths = foreground.getElementsByTagName("path")
+        check(paths.length == 5)
+        check((paths.item(1) as org.w3c.dom.Element).getAttributeNS(ns, "fillColor") == "#1E90FF")
     }
     v22("new low importance channel and existing notification small icon") {
         check("private const val CHANNEL = \"direct_talk_connection\"" in notifications)

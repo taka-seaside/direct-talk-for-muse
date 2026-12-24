@@ -86,14 +86,14 @@ object MuseApi {
      * `link.register` params. `platform: "linux"` is the value the iPhone port uses and Muse accepts; whether Muse
      * treats an Android gadget differently is untested (DESIGN.md, risk 3).
      */
-    fun registerParams(nodeId: String, appVersion: String, commands: JsonObject = RegistrationProfiles.minimal) = buildJsonObject {
+    fun registerParams(nodeId: String, appVersion: String, commands: JsonObject = RegistrationProfiles.minimal, displayName: String = GadgetIdentity.DISPLAY_NAME) = buildJsonObject {
         put("node_id", JsonPrimitive(nodeId))
-        put("display_name", JsonPrimitive(GadgetIdentity.DISPLAY_NAME))
+        put("display_name", JsonPrimitive(displayName))
         put("platform", JsonPrimitive("linux"))
         put("version", JsonPrimitive(appVersion))
         put("device_family", JsonPrimitive("gadget"))
         put("model_id", JsonPrimitive(GadgetIdentity.MODEL_ID))
-        put("metadata", buildJsonObject { put("model_name", JsonPrimitive(GadgetIdentity.DISPLAY_NAME)) })
+        put("metadata", buildJsonObject { put("model_name", JsonPrimitive(displayName)) })
         put("is_wakeup_supported", JsonPrimitive(false))
         put("commands_v2", commands)
     }

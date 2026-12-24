@@ -78,6 +78,7 @@ class GadgetConnection(
     private val onEvent: (String) -> Unit = {},
     private val onVmSelected: (String) -> Unit = {},
     private val forceRefresh: Boolean = false,
+    private val displayName: String = gg.neighbor.musedive.core.GadgetIdentity.DISPLAY_NAME,
     // PTT upload phases defer connection work so credentials cannot rotate
     // mid-upload. A voice call only defers token refresh (awaitRefresh):
     // fetch/re-register reconnect must proceed during a call, otherwise a
@@ -189,7 +190,7 @@ class GadgetConnection(
             val socket = sockets.open(where.noiseUrl(sessionId), MuseApi.noiseHeaders(vm.vmAuthToken, userAgent))
             val current = GadgetSession(
                 socket = socket,
-                registerParams = MuseApi.registerParams(record.nodeId, appVersion, commands),
+                registerParams = MuseApi.registerParams(record.nodeId, appVersion, commands, displayName),
                 guide = guide,
                 onEvent = onEvent,
                 onInvoke = onInvoke,
