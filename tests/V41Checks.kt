@@ -38,7 +38,7 @@ fun main() {
     }
     check41("opaque colours kept, all four switches share the style") {
         val tokens = File("src/gg/neighbor/musedive/views/UiTokens.kt").readText()
-        expect41("#111318" in tokens && "#2A2F3A" in tokens)
+        expect41("#0A2A5E" in tokens && "#2A3F66" in tokens)
         expect41("#98A2B3" in tokens && "#C3CAD6" in tokens)
         val main = File("src/gg/neighbor/musedive/MainActivity.kt").readText()
         expect41(main.split("UiTokens.applySwitchStyle(this)").size - 1 == 4)

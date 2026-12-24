@@ -25,7 +25,7 @@ fun main() {
         val tokens = File("src/gg/neighbor/musedive/views/UiTokens.kt").readText()
         expect40("diameter = dp(context, 24)" in tokens)
         expect40("SwitchTrackDrawable(context, ink)" in tokens && "alpha = 255" in tokens)
-        expect40("#111318" in tokens && "#2A2F3A" in tokens)
+        expect40("#0A2A5E" in tokens && "#2A3F66" in tokens)
         expect40("#98A2B3" in tokens && "#C3CAD6" in tokens)
     }
     check40("all four switches share the style") {

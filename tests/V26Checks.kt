@@ -13,7 +13,7 @@ fun main() {
     val activity = File("src/gg/neighbor/musedive/MainActivity.kt").readText()
     check26("orb gradient is opaque") { expect26("paint.alpha = 255" in views && "UiTokens.orbLightTop to UiTokens.ink" in views) }
     check26("switch off track is visible") { expect26("switchOffTrack" in tokens && activity.countOccurrences26("UiTokens.applySwitchStyle(this)") == 4) }
-    check26("quiet borders are visible") { expect26("#33111318" in tokens && "#D8A0A6" in tokens) }
+    check26("quiet borders are visible") { expect26("#330A2A5E" in tokens && "#D8A0A6" in tokens) }
     check26("secondary text is darker") { expect26("#596273" in tokens) }
     check26("version owners") {
         expect26("versionCode=\"42\"" in File("AndroidManifest.xml").readText())

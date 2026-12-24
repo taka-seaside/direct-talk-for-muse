@@ -19,13 +19,13 @@ import gg.neighbor.musedive.core.ui.Surface
 object UiTokens {
     val canvas = Color.parseColor("#F7F8FC")
     val white = Color.WHITE
-    val ink = Color.parseColor("#111318")
+    val ink = Color.parseColor("#0A2A5E")
     val secondary = Color.parseColor("#596273")
-    val border = Color.parseColor("#33111318")
+    val border = Color.parseColor("#330A2A5E")
     val track = Color.parseColor("#DFE3EA")
     val switchOffTrack = Color.parseColor("#98A2B3")
     val switchOffTrackDisabled = Color.parseColor("#C3CAD6")
-    val switchOnTrackDisabled = Color.parseColor("#2A2F3A")
+    val switchOnTrackDisabled = Color.parseColor("#2A3F66")
     val accentColor = Color.parseColor("#2F5D62")
     val dark = Color.parseColor("#0B0E14")
     val cobalt = accentColor
@@ -42,7 +42,7 @@ object UiTokens {
     val slate = Color.parseColor("#222E40")
     val aurora = Color.parseColor("#18204B")
     val subtleDark = Color.parseColor("#B8C0CC")
-    val orbLightTop = Color.parseColor("#2A2F3A")
+    val orbLightTop = Color.parseColor("#123A75")
     val orbAuroraTop = Color.parseColor("#2E4A8F")
     val orbAuroraBottom = Color.parseColor("#18204B")
     val orbWarnTop = Color.parseColor("#8F2E3A")
