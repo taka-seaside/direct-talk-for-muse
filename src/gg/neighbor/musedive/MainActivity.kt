@@ -775,10 +775,13 @@ class MainActivity : Activity() {
                         intArrayOf(UiTokens.accentColor, UiTokens.ink)).apply { cornerRadius = dp(20).toFloat() }
                     setPadding(dp(20), dp(16), dp(20), dp(16))
                 }
-                hero.item(TextView(this).apply {
-                    text = "イヤホンやオーディオグラスから、\nそのまま話しかける。"; textSize = 22f
-                    setTextColor(UiTokens.white); setLineSpacing(0f, 1.25f)
-                }, bottomMarginDp = 0)
+                listOf("イヤホンやオーディオグラスから、", "そのまま話しかける。").forEach { line ->
+                    hero.item(TextView(this).apply {
+                        text = line; maxLines = 1
+                        setAutoSizeTextTypeUniformWithConfiguration(14, 22, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                        setTextColor(UiTokens.white)
+                    }, bottomMarginDp = 0)
+                }
                 body.item(hero, bottomMarginDp = 16)
                 body.item(label("Direct Talk for Museは非公式アプリであり、Metaとの提携やMetaによる承認・推奨を受けたものではありません。MuseはMetaの商標です。", 13f))
                 val prepare = card()
