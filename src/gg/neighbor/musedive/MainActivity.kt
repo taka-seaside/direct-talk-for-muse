@@ -779,7 +779,8 @@ class MainActivity : Activity() {
                     hero.item(TextView(this).apply {
                         text = line; maxLines = 1
                         setAutoSizeTextTypeUniformWithConfiguration(20, 30, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
-                        setTextColor(UiTokens.white)
+                        setTextColor(UiTokens.white); includeFontPadding = true
+                        setLineSpacing(0f, 1.3f); minHeight = dp(44)
                     }, bottomMarginDp = 0)
                 }
                 body.item(hero, bottomMarginDp = 16)
