@@ -310,14 +310,15 @@ internal suspend fun v06Checks() {
         })
         check(f.result().let { it.admission && it.endCall })
     }
-    test("v06 local interrupt sends response.cancel for open mapper response only") {
+    test("v06 early local interrupt reserves cancel for the late mapper response") {
         val f = V6Fixture(this, scenario = {
             readyAudio(); call.interrupt()
             check(received.none { it.string("type") == "response.cancel" })
             send(v6event("response.created") { put("response", buildJsonObject { put("id", "private-provider") }) })
-            send(v6audio()); awaitState { engine.inputs.size == 1 }
-            call.interrupt()
+            send(v6audio())
             awaitState { received.any { it.string("type") == "response.cancel" } }
+            check(engine.inputs.isEmpty())
+            call.interrupt()
             check(received.single().string("response_id") == "private-provider")
             call.stop()
         })

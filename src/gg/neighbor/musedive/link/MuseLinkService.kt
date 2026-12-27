@@ -9,8 +9,6 @@ import android.os.PowerManager
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.content.BroadcastReceiver
-import android.content.IntentFilter
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -66,12 +64,6 @@ class MuseLinkService : Service() {
             app.status.event("PTT speech: outcome=${result.outcome} notice=${result.notice} ${result.diagnostics}")
             if (result.cue && app.ui.cueEnabled) PttTones.play(PttCueKind.COMPLETE)
         }, fallback = { if (app.ui.cueEnabled) PttTones.play(PttCueKind.COMPLETE) }) }
-    private val controlReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == PTT_SPEAK_STOP) stopSpeechControl()
-            if (intent?.action == VOICE_EXTEND) extendVoiceControl()
-        }
-    }
     private var callWake: PowerManager.WakeLock? = null
     @Volatile private var callStopRequested = false
     private var wakeAcquired = 0
@@ -115,9 +107,6 @@ class MuseLinkService : Service() {
         super.onCreate()
         instance = this
         speaker = SystemTtsSpeaker(applicationContext)
-        val controlFilter = IntentFilter(PTT_SPEAK_STOP).apply { addAction(VOICE_EXTEND) }
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(controlReceiver, controlFilter, RECEIVER_NOT_EXPORTED)
-        else registerReceiver(controlReceiver, controlFilter)
         scope.launch { speaker.prepare() }
         scope.launch { speaker.diagnostics.collect { d ->
             app.status.tts.value = d
@@ -389,9 +378,10 @@ class MuseLinkService : Service() {
         bleObserver = scope.launch {
             ble.state.collect { state ->
                 if (state is BlePairingPeripheral.State.Paired) Notifications.cancelPairAgain(this@MuseLinkService)
-                app.status.pairingActive.value = state is BlePairingPeripheral.State.Idle || state is BlePairingPeripheral.State.Starting || state is BlePairingPeripheral.State.Advertising || state is BlePairingPeripheral.State.Connected
+                app.status.pairingActive.value = state is BlePairingPeripheral.State.Idle || state is BlePairingPeripheral.State.Starting || state is BlePairingPeripheral.State.Advertising || state is BlePairingPeripheral.State.Connected || state is BlePairingPeripheral.State.Completing
                 app.status.pairing.value = when (state) {
                     is BlePairingPeripheral.State.Paired -> "Paired"
+                    is BlePairingPeripheral.State.Completing -> "保存済み / 成功通知を送信中"
                     is BlePairingPeripheral.State.Failed -> "Failed (${state.reason})"
                     else -> state.javaClass.simpleName
                 }
@@ -904,7 +894,6 @@ class MuseLinkService : Service() {
         PttThinkingTone.stop()
         pttExpiry.cancel()
         speechHandoff.clear(); speech.shutdown()
-        runCatching { unregisterReceiver(controlReceiver) }
         pttSession.discard(); pttRecorder?.unblock()
         publishPtt()
         pttSnapshots.destroy()
@@ -958,12 +947,18 @@ class MuseLinkService : Service() {
                 start = { runCatching { context.startForegroundService(Intent(context, MuseLinkService::class.java)
                     .setAction(action).putExtra("pttSession", pttSessionId).putExtra("automaticPtt", automaticPtt).putExtra("modeSwitch", modeSwitch).putExtra("assistTrigger", assistTrigger)) }.isSuccess })
         }
-        // A dynamic non-exported receiver exists only while this Service is alive. A stale
-        // notification stop action cannot instantiate a Service or reconnect the normal link.
+        fun notificationControl(action: String?) {
+            val alive = instance?.takeUnless { it.destroyed || it.quitting } ?: return
+            when (action) {
+                PTT_SPEAK_STOP -> alive.stopSpeechControl()
+                VOICE_EXTEND -> alive.extendVoiceControl()
+            }
+        }
+        // Explicit non-exported receiver; dispatch only to the existing Service instance.
         fun pendingPttSpeakStop(context: Context): PendingIntent = PendingIntent.getBroadcast(context, 4,
-            Intent(PTT_SPEAK_STOP).setPackage(context.packageName), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            Intent(context, NotificationControlReceiver::class.java).setAction(PTT_SPEAK_STOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         fun pendingVoiceExtend(context: Context): PendingIntent = PendingIntent.getBroadcast(context, 5,
-            Intent(VOICE_EXTEND).setPackage(context.packageName), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            Intent(context, NotificationControlReceiver::class.java).setAction(VOICE_EXTEND), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         fun refreshTtsAvailability() { instance?.refreshTtsControl() }
         fun quit(context: Context) { start(context, QUIT) }
         fun pendingVoiceMute(context: Context): PendingIntent = PendingIntent.getService(context, 3,

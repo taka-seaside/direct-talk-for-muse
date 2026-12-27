@@ -83,7 +83,7 @@ fun main() {
     }
     check36("manifest version 39 permissions 14") {
         val m = File("AndroidManifest.xml").readText()
-        expect36("versionCode=\"42\"" in m && "versionName=\"0.42\"" in m)
+        expect36("versionCode=\"43\"" in m && "versionName=\"0.43\"" in m)
         expect36(m.split("uses-permission").size - 1 == 14)
         expect36("USE_FULL_SCREEN_INTENT" !in m && "SYSTEM_ALERT_WINDOW" !in m)
     }

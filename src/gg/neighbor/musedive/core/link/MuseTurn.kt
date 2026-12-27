@@ -12,7 +12,7 @@ import kotlinx.serialization.json.*
 
 sealed interface TurnEvent
 class TurnReply(val messageId: String, val text: String = "", val streamed: String = "",
-    val done: Boolean = false, val bound: Boolean = false) : TurnEvent
+    val done: Boolean = false, val bound: Boolean = false, val extracted: Boolean = false) : TurnEvent
 class TurnStatus(val activity: PttActivity) : TurnEvent
 data object TurnFinished : TurnEvent
 
@@ -67,7 +67,7 @@ class MuseTurn(var sessionId: String? = null, initialMs: Long = 0, private val i
     fun replyText() = messages.values.map { pythonStrip(it.text) }.filter { it.isNotEmpty() }.joinToString("\n\n")
     /** Drop text and correlation references as soon as the terminal consumer takes its copy. */
     fun clearSensitive() { messages.clear(); pending.clear(); pendingBytes = 0; ignored.clear(); userIds = emptySet(); sessionId = null }
-    fun abandonReply(id: String) { messages[id]?.let { messages[id] = TurnReply(id, it.text, it.streamed, true, it.bound) } }
+    fun abandonReply(id: String) { messages[id]?.let { messages[id] = TurnReply(id, it.text, it.streamed, true, it.bound, it.extracted) } }
     private fun drop(): List<TurnEvent> { ignoredEventCount++; return emptyList() }
     private fun status(name: String, p: JsonObject, now: Long): List<TurnEvent> {
         val parent = parentId(p)
@@ -105,26 +105,39 @@ class MuseTurn(var sessionId: String? = null, initialMs: Long = 0, private val i
         }
         val bound = if (parent != null) parent in userIds || messages[parent]?.bound == true else reply.bound
         var text = reply.text; var streamed = reply.streamed; var done = reply.done
+        var extracted = reply.extracted
         if (name == "delta.text_append" && !done) {
             val delta = stripControls(p.string("text").orEmpty()); text += delta; streamed += delta
+            extracted = extracted || p.string("text") != null
         }
         if (name in setOf("delta.message_done", "message.assistant")) {
-            var completed = p.string("display_text")
-            if (completed == null) {
-                val transcript = p["transcript"]
-                completed = (transcript as? JsonPrimitive)?.takeIf { it.isString }?.content
-                if (completed == null) completed = transcriptText(transcript, id).takeIf { it.isNotEmpty() } ?: p.string("content")
+            val completed = finalReplyText(p, id)?.let(::stripControls)
+            // An empty final body is not a deletion of text already received in deltas.
+            if (completed != null) {
+                if (completed.isNotEmpty() || text.isEmpty()) text = completed
+                extracted = true
             }
-            if (completed != null) text = stripControls(completed)
-            if (name == "delta.message_done" || p.boolean("display_text_ready") != false) done = true
+            if (extracted && (name == "delta.message_done" || p.boolean("display_text_ready") != false)) done = true
         }
         if (textBytes(text) > 65_536 || textBytes(streamed) > 65_536) throw PttBounds(BoundsKind.REPLY_BYTES)
         lastActivity = now
-        val updated = TurnReply(id, text, streamed, done, bound); messages[id] = updated
+        val updated = TurnReply(id, text, streamed, done, bound, extracted); messages[id] = updated
         return listOf(updated)
     }
     private fun ignore(id: String) { ignored.remove(id); ignored.add(id); if (ignored.size > 256) ignored.remove(ignored.first()) }
     companion object { private val TERMINAL = setOf("completed", "failed", "errored", "cancelled", "canceled") }
+}
+
+/** null means unsupported/unextracted; an empty string is a recognized empty body.
+ * Empty string transcripts keep their precedence over content, as in the SDK. */
+internal fun finalReplyText(p: JsonObject, id: String): String? {
+    val display = p.string("display_text")
+    if (!display.isNullOrEmpty()) return display
+    val transcript = p["transcript"]
+    val plain = (transcript as? JsonPrimitive)?.takeIf { it.isString }?.content
+    if (plain != null) return plain
+    return transcriptText(transcript, id).takeIf { it.isNotEmpty() }
+        ?: p.string("content") ?: p.string("text") ?: display
 }
 
 internal fun pythonStrip(s: String) = s.trim { it.isWhitespace() || Character.isSpaceChar(it) }

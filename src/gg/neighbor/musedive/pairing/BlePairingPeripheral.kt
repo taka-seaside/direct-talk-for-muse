@@ -20,11 +20,13 @@ import android.bluetooth.le.AdvertiseSettings
 import android.content.Context
 import android.os.Build
 import android.os.ParcelUuid
+import android.os.SystemClock
 import gg.neighbor.musedive.BuildConfig
 import gg.neighbor.musedive.core.muse.MuseBleConstants
 import gg.neighbor.musedive.core.muse.MusePairingRecord
 import gg.neighbor.musedive.core.pairing.PairingCheck
 import gg.neighbor.musedive.core.pairing.PairingResponder
+import gg.neighbor.musedive.core.pairing.PairingNotificationDrain
 import gg.neighbor.musedive.link.OkHttpMuseHttp
 import gg.neighbor.musedive.core.link.MuseHttp
 import gg.neighbor.musedive.museDive
@@ -54,6 +56,7 @@ class BlePairingPeripheral(private val context: Context, sdkToken: String, priva
         data object Starting : State()
         data object Advertising : State()
         data object Connected : State()
+        data class Completing(val vmName: String) : State()
         data class Paired(val vmName: String) : State()
         data class Failed(val reason: String) : State()
     }
@@ -80,8 +83,7 @@ class BlePairingPeripheral(private val context: Context, sdkToken: String, priva
         event("$stage: HTTP ${reply?.status ?: 0} (pairing check)")
         reply
     }
-    private val queue = ArrayDeque<ByteArray>()
-    private var sending = false
+    private val notifications = PairingNotificationDrain()
     private val prepared = ByteArrayOutputStream()
 
     private val advertising = object : AdvertiseCallback() {
@@ -125,8 +127,7 @@ class BlePairingPeripheral(private val context: Context, sdkToken: String, priva
             device = null
             mtu = DEFAULT_MTU
             subscribed = false
-            queue.clear()
-            sending = false
+            notifications.clear()
             prepared.reset()
             responder.disconnected()
         }
@@ -205,25 +206,25 @@ class BlePairingPeripheral(private val context: Context, sdkToken: String, priva
             event("GATT: state=$newState status=$status type=${dev.type} bond=${dev.bondState}")
             synchronized(lock) {
                 if (newState == BluetoothGatt.STATE_CONNECTED) {
+                    if (state.value is State.Completing) { server?.cancelConnection(dev); return }
                     if (device != null && device != dev && receivedAny) { server?.cancelConnection(dev); return }
                     generation++
                     mtu = DEFAULT_MTU
                     prepared.reset()
-                    queue.clear()
-                    sending = false
+                    notifications.clear()
                     subscribed = false
                     receivedAny = false
                     device = dev
                     if (state.value is State.Advertising) state.value = State.Connected
                 } else if (newState == BluetoothGatt.STATE_DISCONNECTED && device == dev) {
+                    if (state.value is State.Completing) { stop(State.Failed("auth_ok_disconnected")); return }
                     generation++
                     verification?.cancel()
                     device = null
                     mtu = DEFAULT_MTU
                     subscribed = false
                     prepared.reset()
-                    queue.clear()
-                    sending = false
+                    notifications.clear()
                     responder.disconnected()
                     if (state.value is State.Connected) state.value = State.Advertising
                 }
@@ -289,7 +290,10 @@ class BlePairingPeripheral(private val context: Context, sdkToken: String, priva
         override fun onNotificationSent(dev: BluetoothDevice, status: Int) {
             if (stopped || device != dev) return
             if (status != BluetoothGatt.GATT_SUCCESS) { stop(State.Failed("gatt_notify_$status")); return }
-            synchronized(lock) { sending = false }
+            synchronized(lock) {
+                notifications.sent()
+                notifications.decision(SystemClock.elapsedRealtime())
+            }
             pump()
         }
     }
@@ -297,7 +301,7 @@ class BlePairingPeripheral(private val context: Context, sdkToken: String, priva
     private fun receive(write: ByteArray) {
         synchronized(lock) { receivedAny = true }
         val step = synchronized(lock) {
-            if (stopped) return
+            if (stopped || state.value is State.Completing) return
             responder.receive(write)
         }
         if (responder.session.isConfirmed && !confirmedLogged) {
@@ -319,35 +323,55 @@ class BlePairingPeripheral(private val context: Context, sdkToken: String, priva
                         val saved = runCatching {
                             context.museDive.pairing.savePairing(checked.record, checked.rotated != null, replaceExisting)
                         }.getOrDefault(false)
-                        send(if (saved) responder.verified(true) else responder.storageFailed())
                         if (saved) {
+                            state.value = State.Completing(checked.vmName)
+                            notifications.saved(SystemClock.elapsedRealtime())
                             if (checked.rotated != null) event("Refresh: PASS (Keystore updated)")
                             event("BLE Provision: PASS (validated, Keystore saved, auth_ok queued)")
                             context.museDive.status.identity.value = "ペアリング情報: 保存済み / VM確認済み"
-                            state.value = State.Paired(checked.vmName)
                         }
+                        send(if (saved) responder.verified(true) else responder.storageFailed())
                     } else send(responder.verified(false))
                 }
-                delay(LINGER_MS)
-                if (state.value is State.Paired) stop()
-                else stop(State.Failed("verification_or_storage_failed"))
+                if (state.value is State.Completing) {
+                    while (true) {
+                        val finished = synchronized(lock) {
+                            if (stopped || attempt != generation) return@launch
+                            when (notifications.decision(SystemClock.elapsedRealtime())) {
+                                PairingNotificationDrain.Decision.COMPLETE -> {
+                                    val saved = state.value as? State.Completing ?: return@launch
+                                    state.value = State.Paired(saved.vmName)
+                                    true
+                                }
+                                PairingNotificationDrain.Decision.TIMEOUT -> {
+                                    stop(State.Failed("auth_ok_notify_timeout")); true
+                                }
+                                else -> false
+                            }
+                        }
+                        if (finished) { stop(); return@launch }
+                        delay(50)
+                    }
+                } else {
+                    delay(LINGER_MS)
+                    stop(State.Failed("verification_or_storage_failed"))
+                }
             }
         }
     }
 
     private fun send(messages: List<PairingResponder.Outgoing>) {
-        synchronized(lock) { messages.forEach { queue.addAll(it.packets(mtu)) } }
+        synchronized(lock) { messages.forEach { notifications.enqueue(it.packets(mtu)) } }
         pump()
     }
 
     /** One notification at a time; the next goes out from onNotificationSent. */
     private fun pump() {
         val (dev, packet, characteristic) = synchronized(lock) {
-            if (stopped || sending || !subscribed) return
+            if (stopped || !subscribed) return
             val d = device ?: return
             val c = tx ?: return
-            val p = queue.removeFirstOrNull() ?: return
-            sending = true
+            val p = notifications.next() ?: return
             Triple(d, p, c)
         }
         val gatt = server ?: return

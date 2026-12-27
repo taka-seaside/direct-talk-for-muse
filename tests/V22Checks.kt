@@ -28,7 +28,7 @@ fun main() {
     v22("separate application identity label icon and version") {
         check(root.getAttribute("package") == "jp.seaside.directtalk")
         check(!root.hasAttributeNS(ns, "sharedUserId"))
-        check(root.getAttributeNS(ns, "versionCode") == "42" && root.getAttributeNS(ns, "versionName") == "0.42")
+        check(root.getAttributeNS(ns, "versionCode") == "43" && root.getAttributeNS(ns, "versionName") == "0.43")
         check(app.getAttributeNS(ns, "label") == "Direct Talk for Muse")
         check(app.getAttributeNS(ns, "icon") == "@mipmap/ic_launcher")
     }
@@ -60,7 +60,7 @@ fun main() {
     }
     v22("runtime BuildConfig matches application identity and version") {
         check(BuildConfig.APPLICATION_ID == "jp.seaside.directtalk")
-        check(BuildConfig.VERSION_CODE == 42 && BuildConfig.VERSION_NAME == "0.42")
+        check(BuildConfig.VERSION_CODE == 43 && BuildConfig.VERSION_NAME == "0.43")
     }
     v22("API26 adaptive launcher light background handset and waveform") {
         val sdk = manifest.getElementsByTagName("uses-sdk").item(0) as org.w3c.dom.Element
@@ -110,12 +110,13 @@ fun main() {
             when (intent.groupValues[1]) {
                 "getActivity" -> check("Intent(context, MainActivity::class.java)" in body)
                 "getService" -> check("Intent(context, MuseLinkService::class.java)" in body)
-                "getBroadcast" -> check(Regex("Intent\\((PTT_SPEAK_STOP|VOICE_EXTEND)\\)\\.setPackage\\(context.packageName\\)").containsMatchIn(body))
+                "getBroadcast" -> check("Intent(context, NotificationControlReceiver::class.java)" in body)
             }
         }
-        check("IntentFilter(PTT_SPEAK_STOP).apply { addAction(VOICE_EXTEND) }" in service)
-        check("if (Build.VERSION.SDK_INT >= 33) registerReceiver(controlReceiver, controlFilter, RECEIVER_NOT_EXPORTED)" in service)
-        check("unregisterReceiver(controlReceiver)" in service)
+        check("registerReceiver(controlReceiver" !in service)
+        val receiver = manifest.getElementsByTagName("receiver").item(0) as org.w3c.dom.Element
+        check(receiver.getAttributeNS(ns, "exported") == "false")
+        check(receiver.getAttributeNS(ns, "name") == "gg.neighbor.musedive.link.NotificationControlReceiver")
     }
     v22("literal audit skips comments and preserves quoted URLs") {
         val sample = "// \"Pi Bridge\"\n/* \"jp.seaside.pibridge.directtest\" */\nval url = \"https://example.invalid/Pi Bridge\""

@@ -35,6 +35,7 @@ class EngineTtsSpeaker(
     override val maxInputLength: Int = 2000,
     private val leadingSilenceMs: Long = 0,
     private val timeoutMs: Long = 5_000,
+    private val deadlineScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) : TtsSpeaker {
     private val initLock = Mutex()
     private val engineLock = Any()
@@ -47,7 +48,12 @@ class EngineTtsSpeaker(
         enqueue = { text, id -> usable()?.speak(text, id) == true },
         flush = { val old = synchronized(engineLock) { engine }; old?.stop() },
         post = post,
-        firstUtterance = { if (leadingSilenceMs > 0) usable()?.silence(leadingSilenceMs) })
+        firstUtterance = { if (leadingSilenceMs > 0) usable()?.silence(leadingSilenceMs) },
+        schedule = { ms, action ->
+            val job = deadlineScope.launch { delay(ms); action() }
+            val cancel: () -> Unit = { job.cancel() }
+            cancel
+        })
     override val speaking = queue.speaking
     override val diagnostics = queue.diagnostics
     private val listener = object : TtsEngineListener {
@@ -110,7 +116,7 @@ class EngineTtsSpeaker(
     override fun stop() = queue.stop()
     override fun shutdown() {
         synchronized(engineLock) { closed = true }
-        queue.stop(); disposeEngine()
+        queue.stop(); deadlineScope.cancel(); disposeEngine()
     }
     private fun disposeEngine() {
         val old = synchronized(engineLock) {

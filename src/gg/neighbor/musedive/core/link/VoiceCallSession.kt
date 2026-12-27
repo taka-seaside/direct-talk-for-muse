@@ -149,7 +149,8 @@ class VoiceCallDriver internal constructor(
     private val heldPcm = mutableListOf<ByteArray>()
     private val activeTurns = linkedMapOf<String, String>()
     private val settledTurns = linkedMapOf<String, String>()
-    private val cancels = Channel<String>(Channel.CONFLATED)
+    private val cancels = Channel<String>(ReplyGate.MAX_IDS)
+    private var interruptedAt: Long? = null
     private val idleDetector = IdleActivityDetector()
     private enum class Activity(val label: String) {
         INIT("init"), MIC_VOICE("micVoice"), MIC_WEAK("micWeak"), PLAYBACK("playback"),
@@ -288,10 +289,8 @@ class VoiceCallDriver internal constructor(
     fun interrupt() {
         synchronized(this) {
             barge.reset(clock()); bargeFrames.clear(); speaking = false
-            val response = gate.openResponse
-            gate.interrupt(); applyFlush()
-            // SDK sends nothing when the current response identity is not yet known.
-            if (response != null && !remoteEnded) cancels.trySend(response)
+            interruptedAt = clock()
+            gate.localInterrupt(); applyFlush(); sendCancels()
         }
         wake.trySend(Unit)
     }
@@ -351,6 +350,8 @@ class VoiceCallDriver internal constructor(
         }
         val wasHolding = gate.holding
         gate.event(e)
+        sendCancels()
+        if (gate.confirmed) interruptedAt = null
         applyFlush()
         if (wasHolding && !gate.holding) {
             if (gate.confirmed) heldPcm.forEach(::queuePcm)
@@ -397,6 +398,12 @@ class VoiceCallDriver internal constructor(
         val (playing, waiting) = gate.takeFlush()
         if (playing) engine.flush()
         if (playing || waiting) { heldPcm.clear(); heldBytes = 0 }
+    }
+    private fun sendCancels() {
+        while (true) {
+            val response = gate.takeCancel() ?: break
+            if (!remoteEnded && cancels.trySend(response).isFailure) throw VoiceProtocolException(VoiceFailure.INVALID_EVENT)
+        }
     }
     private fun trackTurn(e: JsonObject) {
         if (e.string("type") == "hatch.voice.turn_started") {
@@ -544,8 +551,9 @@ class VoiceCallDriver internal constructor(
         audioReady && !ending.get() && !closing.get() && !stopRequested && !remoteEnded && !audioFailed &&
             !uplink.muted && !uplink.held && activeTurns.isEmpty() &&
             !engine.audible() && engine.queuedMs() == 0L &&
-            lastUserVoiceAt > 0 && lastUserVoiceAt > lastServerSignalAt &&
-            now - lastUserVoiceAt >= STALL_MS && now - lastServerSignalAt >= STALL_MS
+            (interruptedAt?.let { now - it >= STALL_MS } == true ||
+                (lastUserVoiceAt > 0 && lastUserVoiceAt > lastServerSignalAt &&
+                now - lastUserVoiceAt >= STALL_MS && now - lastServerSignalAt >= STALL_MS))
 
     @Synchronized fun snapshot(): VoiceSnapshot {
         val now = clock()

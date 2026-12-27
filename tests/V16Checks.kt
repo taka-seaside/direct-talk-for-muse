@@ -395,7 +395,7 @@ fun main() = runBlocking {
     v16("notification stop cannot recreate Service or reconnect") {
         val stop = service.substringAfter("private fun stopSpeechControl()").substringBefore("private fun interruptSpeech")
         check("phase != PttPhase.SPEAKING) return" in stop && "promote" !in stop && "restartLink" !in stop)
-        check("PendingIntent.getBroadcast(context, 4," in service && "RECEIVER_NOT_EXPORTED" in service && "instance?.stopSpeechControl(); return true" in service)
+        check("PendingIntent.getBroadcast(context, 4," in service && "NotificationControlReceiver::class.java" in service && "instance?.stopSpeechControl(); return true" in service)
         val dispatcher = service.substringAfter("val action = intent?.action ?: START").substringBefore("val pttId")
         check(dispatcher.indexOf("action == PTT_SPEAK_STOP") < dispatcher.indexOf("interruptSpeech()"))
     }
@@ -419,7 +419,7 @@ fun main() = runBlocking {
         val implementation = resources.substringAfter("class AndroidSpeechResources")
         check("startBluetoothSco" !in implementation && "setCommunicationDevice" !in implementation && "CallAudio." !in implementation)
         check("AudioManager.AUDIOFOCUS_LOSS_TRANSIENT" in resources && "SpeechFocus.FAILED" in resources)
-        check("speech.shutdown()" in service && "unregisterReceiver(controlReceiver)" in service)
+        check("speech.shutdown()" in service && "registerReceiver(controlReceiver" !in service)
     }
     v16("auto link permission boundary and explicit permission path remain") {
         check("Build.VERSION.SDK_INT >= 33" in activity && "notificationPermissions().all(::granted)" in activity)

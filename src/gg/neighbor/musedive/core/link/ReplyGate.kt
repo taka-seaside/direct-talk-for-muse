@@ -22,6 +22,27 @@ internal class ReplyGate {
     var openResponse: String? = null; private set
     private var wordsFenced = false
     private var wordsIds = mutableListOf<String>()
+    private var inputGeneration = 0L
+    private val inputGenerations = linkedMapOf<String, Long>()
+    private val responseGenerations = linkedMapOf<String, Long>()
+    private val completedResponses = mutableSetOf<String>()
+    private val cancelledGenerations = mutableSetOf<Long>()
+    private val cancelQueue = ArrayDeque<String>()
+    private var endedGeneration: Long? = null
+    /** Reserve only this input's response. A later input must never inherit its cancel. */
+    fun localInterrupt() {
+        val response = openResponse
+        if (response != null) {
+            cancelQueue.addLast(response)
+            rememberStale(response)
+        } else if (endedGeneration != inputGeneration) cancelledGenerations.add(inputGeneration)
+        interrupt()
+    }
+    fun takeCancel(): String? = cancelQueue.removeFirstOrNull()
+    private fun rememberStale(response: String) {
+        if (response !in ids && ids.size == MAX_IDS) invalid()
+        ids[response] = State.STALE
+    }
     private fun has(vararg states: State) = ids.values.any { it in states }
     val waiting get() = has(State.WAITING)
     val playing get() = has(State.PLAYING, State.CONTINUING)
@@ -46,6 +67,7 @@ internal class ReplyGate {
                     if (value in items) return
                     if (items.size == MAX_IDS) invalid()
                     items.add(value)
+                    inputGenerations[value] = ++inputGeneration
                 }
                 interrupt(value)
             }
@@ -66,10 +88,30 @@ internal class ReplyGate {
             "hatch.voice.input_suppressed" -> if (item != null && identifier(event.string("item_id")) == item) interrupt()
             "response.created", "response.done", "response.completed" -> {
                 val created = event.string("type") == "response.created"
-                if (created) { wordsFenced = false; wordsIds = mutableListOf() }
                 val response = identifier(event.obj("response")?.string("id"))
                 if (response != null) {
-                    if (created) openResponse = response else if (response == openResponse) openResponse = null
+                    if (created && response in completedResponses) return
+                    val responseObject = event.obj("response")
+                    val input = identifier(event.string("item_id") ?: responseObject?.string("item_id"))
+                    // Untagged created events are attributable only before the next speech boundary.
+                    val generation = responseGenerations[response] ?: if (input != null) inputGenerations[input]
+                        else if (created) inputGeneration else null
+                    if (response !in responseGenerations && responseGenerations.size == MAX_IDS) invalid()
+                    if (generation != null) responseGenerations[response] = generation
+                    if (created) {
+                        if (generation in cancelledGenerations) {
+                            cancelledGenerations.remove(generation)
+                            cancelQueue.addLast(response); rememberStale(response)
+                        }
+                        if (ids[response] != State.STALE && generation == inputGeneration) {
+                            openResponse = response; wordsFenced = false; wordsIds = mutableListOf()
+                        } else rememberStale(response)
+                    } else {
+                        if (response !in completedResponses && completedResponses.size == MAX_IDS) invalid()
+                        completedResponses.add(response)
+                        if (generation != null) { cancelledGenerations.remove(generation); endedGeneration = generation }
+                        if (response == openResponse) openResponse = null
+                    }
                 }
             }
         }

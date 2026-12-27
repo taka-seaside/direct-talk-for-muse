@@ -3,18 +3,13 @@
 # Offline, Gradle-free build. Only generated out/ is replaced; the debug key is retained.
 set -euo pipefail
 cd "$(dirname "$0")"
-if [ -z "${JAVA_HOME:-}" ]; then
-  JAVA_BIN="$(command -v java || true)"
-  [ -n "$JAVA_BIN" ] && JAVA_HOME="$(dirname "$(dirname "$(readlink -f "$JAVA_BIN")")")"
-  export JAVA_HOME="${JAVA_HOME:-}"
-fi
-[ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ] || { echo "JDK 17 not found. Set JAVA_HOME (see README)."; exit 1; }
+export JAVA_HOME="${JAVA_HOME:-/home/hatch/jdk-17.0.21+9}"
 export PATH="$JAVA_HOME/bin:$PATH"
-SDK_ROOT="${ANDROID_SDK_ROOT:-$HOME/android-sdk}"
+SDK_ROOT="${ANDROID_SDK_ROOT:-/home/hatch/android-sdk}"
 BT="$SDK_ROOT/build-tools/35.0.0"
 AJAR="$SDK_ROOT/platforms/android-35/android.jar"
 KOTLINC="$PWD/tools/kotlinc/bin/kotlinc"
-APK="$PWD/direct-talk-v0.42.apk"
+APK="$PWD/direct-talk-v0.43.apk"
 python3 - <<'PY'
 from pathlib import Path
 import shutil
@@ -35,7 +30,7 @@ sha256sum libs/*.jar > out/dependency-sha256.txt
 printf '== aapt2 ==\n'
 "$BT/aapt2" compile --dir res -o out/res.zip
 "$BT/aapt2" link -o out/base.apk -I "$AJAR" --manifest AndroidManifest.xml \
-    --min-sdk-version 26 --target-sdk-version 35 --version-code 42 --version-name 0.42 out/res.zip
+    --min-sdk-version 26 --target-sdk-version 35 --version-code 43 --version-name 0.43 out/res.zip
 printf '== Java audio (Android API only, Java 8) ==\n'
 mkdir -p out/java
 mapfile -t JAVA_SOURCES < <(find src-java -name '*.java' -type f | sort)
@@ -56,7 +51,7 @@ if ! java -Xmx2g -cp "$PWD/tools/r8-9.6.3.jar" com.android.tools.r8.D8 \
 fi
 printf 'D8 complete; diagnostics: %s lines (out/d8.log)\n' "$(wc -l < out/d8.log)"
 if rg -q 'Warning:' out/d8.log; then
-    printf 'WARNING: D8 emitted diagnostics.\n'
+    printf 'WARNING: D8 emitted diagnostics. Kotlin metadata compatibility remains unverified; see BUILD-REPORT.md.\n'
 fi
 printf '== APK assembly ==\n'
 python3 scripts/package.py assemble
@@ -64,7 +59,7 @@ python3 scripts/package.py assemble
 if [ ! -f debug.keystore ]; then
     keytool -genkeypair -keystore debug.keystore -storepass android -keypass android \
         -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
-        -dname 'CN=Direct Talk Debug,O=Local Build,C=JP'
+        -dname 'CN=Pi Bridge Direct Test Debug,O=Local Test,C=JP'
     chmod 600 debug.keystore
 fi
 "$BT/apksigner" sign --ks debug.keystore --ks-key-alias androiddebugkey --ks-pass pass:android \

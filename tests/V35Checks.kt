@@ -44,7 +44,7 @@ fun main() {
     }
     check35("manifest version 39") {
         val m = File("AndroidManifest.xml").readText()
-        expect35("versionCode=\"42\"" in m && "versionName=\"0.42\"" in m)
+        expect35("versionCode=\"43\"" in m && "versionName=\"0.43\"" in m)
         expect35(m.split("uses-permission").size - 1 == 14)
     }
     check35("mode switch wait reason no longer stalls screen off") {

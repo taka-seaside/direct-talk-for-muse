@@ -23,7 +23,7 @@ fun main() {
     val app = manifest.children23("application").single()
     val activities = app.children23("activity")
     val services = app.children23("service")
-    val components = activities + services
+    val components = activities + services + app.children23("receiver")
     fun component(name: String) = components.single { it.attr23("name") == prefix23+name }
     val main = component("MainActivity")
     val assist = component("AssistActivity")
@@ -35,13 +35,14 @@ fun main() {
 
     v23("exact component and exported whitelists including private link") {
         val expected = setOf("MainActivity", "AssistActivity", "link.MuseLinkService",
-            "DirectVoiceInteractionService", "DirectVoiceSessionService", "DirectRecognitionService")
+            "DirectVoiceInteractionService", "DirectVoiceSessionService", "DirectRecognitionService", "link.NotificationControlReceiver")
         check(activities.size == 2 && services.size == 4)
         check(components.map { it.attr23("name") }.toSet() == expected.map { prefix23+it }.toSet())
         check(components.filter { it.attr23("exported") == "true" }.map { it.attr23("name") }.toSet() ==
-            (expected - "link.MuseLinkService").map { prefix23+it }.toSet())
+            (expected - setOf("link.MuseLinkService", "link.NotificationControlReceiver")).map { prefix23+it }.toSet())
         check(component("link.MuseLinkService").attr23("exported") == "false")
-        for (tag in listOf("receiver", "provider", "activity-alias")) check(app.children23(tag).isEmpty())
+        check(component("link.NotificationControlReceiver").attr23("exported") == "false")
+        for (tag in listOf("provider", "activity-alias")) check(app.children23(tag).isEmpty())
     }
     v23("FQCN and consistent inherited label on every component") {
         check(app.attr23("name") == prefix23+"MuseDiveApp" && app.attr23("label") == "Direct Talk for Muse")
@@ -97,13 +98,13 @@ fun main() {
         val xml = xml23("res/xml/recognition_service.xml")
         check(xml.tagName == "recognition-service" && !xml.hasAttributeNS(ns23, "settingsActivity"))
     }
-    v23("four version owners agree on 29 and 0.29") {
-        check(manifest.attr23("versionCode") == "42" && manifest.attr23("versionName") == "0.42")
-        check(BuildConfig.VERSION_CODE == 42 && BuildConfig.VERSION_NAME == "0.42")
+    v23("four version owners agree on 43 and 0.43") {
+        check(manifest.attr23("versionCode") == "43" && manifest.attr23("versionName") == "0.43")
+        check(BuildConfig.VERSION_CODE == 43 && BuildConfig.VERSION_NAME == "0.43")
         val build = File("build.sh").readText()
-        check("direct-talk-v0.42.apk" in build && "--version-code 42 --version-name 0.42" in build)
+        check("direct-talk-v0.43.apk" in build && "--version-code 43 --version-name 0.43" in build)
         val verify = File("scripts/verify_apk.py").readText()
-        check("direct-talk-v0.41.apk" in verify && "direct-talk-v0.42.apk" in verify)
+        check("direct-talk-v0.42.apk" in verify && "direct-talk-v0.43.apk" in verify)
     }
     v23("exact fourteen existing permissions and no uses BIND permission") {
         val expected = setOf("INTERNET", "ACCESS_NETWORK_STATE", "POST_NOTIFICATIONS", "FOREGROUND_SERVICE",

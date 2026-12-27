@@ -83,11 +83,11 @@ fun main() {
         expect42("assist = kind == \"assist\"" in main)
         expect42("gate=\${when { origin -> \"explicit-command\"; assist -> \"assist-trigger\"" in main)
     }
-    check42("manifest version 42, 14 permissions") {
+    check42("manifest version 43, 14 permissions") {
         val m = File("AndroidManifest.xml").readText()
-        expect42("versionCode=\"42\"" in m && "versionName=\"0.42\"" in m)
+        expect42("versionCode=\"43\"" in m && "versionName=\"0.43\"" in m)
         expect42(m.split("uses-permission").size - 1 == 14)
-        expect42("direct-talk-v0.42.apk" in File("build.sh").readText())
+        expect42("direct-talk-v0.43.apk" in File("build.sh").readText())
     }
     println("V42 checks: $count42")
 }

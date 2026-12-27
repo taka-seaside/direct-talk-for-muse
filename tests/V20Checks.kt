@@ -201,18 +201,19 @@ fun main() = runBlocking {
             .map { it.groupValues[1].toInt() }.toList()
         check(codes.sorted() == listOf(1, 2, 3, 4, 5, 10, 11))
     }
-    v20("extend package scoped immutable updating Broadcast request 5") {
+    v20("extend explicit immutable updating Broadcast request 5") {
         val pending = service.substringAfter("fun pendingVoiceExtend(").substringBefore("fun refreshTtsAvailability")
         check("PendingIntent.getBroadcast(context, 5," in pending && "getService" !in pending)
-        check("Intent(VOICE_EXTEND).setPackage(context.packageName)" in pending)
+        check("Intent(context, NotificationControlReceiver::class.java).setAction(VOICE_EXTEND)" in pending)
         check("PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT" in pending)
     }
-    v20("dynamic receiver filter registration teardown and direct routing") {
-        check("IntentFilter(PTT_SPEAK_STOP).apply { addAction(VOICE_EXTEND) }" in service)
-        check("registerReceiver(controlReceiver, controlFilter, RECEIVER_NOT_EXPORTED)" in service)
-        check("unregisterReceiver(controlReceiver)" in service)
-        val receiver = service.substringAfter("private val controlReceiver").substringBefore("private var callWake")
-        check("if (intent?.action == VOICE_EXTEND) extendVoiceControl()" in receiver)
+    v20("private receiver explicit registration and direct routing") {
+        check("registerReceiver(controlReceiver" !in service)
+        val receiver = File("src/gg/neighbor/musedive/link/NotificationControlReceiver.kt").readText()
+        check("MuseLinkService.notificationControl(intent.action)" in receiver)
+        val dispatch = service.substringAfter("fun notificationControl(action: String?)").substringBefore("fun pendingPttSpeakStop")
+        check("instance?.takeUnless { it.destroyed || it.quitting } ?: return" in dispatch)
+        check("VOICE_EXTEND -> alive.extendVoiceControl()" in dispatch && "startForegroundService" !in dispatch)
         val start = service.substringAfter("fun start(context: Context").substringBefore("// A dynamic")
         check(start.indexOf("instance?.extendVoiceControl(); return true") in 0 until start.indexOf("context.startForegroundService"))
         check("if (action == VOICE_EXTEND)" in start)
@@ -276,8 +277,8 @@ fun main() = runBlocking {
         check(main.getAttributeNS(ns, "name") == "gg.neighbor.musedive.MainActivity")
         check(main.getAttributeNS(ns, "resizeableActivity") == "true" && !main.hasAttributeNS(ns, "configChanges"))
         check(doc.getElementsByTagName("uses-permission").length == 14)
-        check(doc.documentElement.getAttributeNS(ns, "versionCode") == "42")
-        check(doc.documentElement.getAttributeNS(ns, "versionName") == "0.42")
+        check(doc.documentElement.getAttributeNS(ns, "versionCode") == "43")
+        check(doc.documentElement.getAttributeNS(ns, "versionName") == "0.43")
     }
     val manifestDoc = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
         .newDocumentBuilder().parse(File("AndroidManifest.xml"))
@@ -300,8 +301,12 @@ fun main() = runBlocking {
             }
         }
     }
-    v20("manifest has no static broadcast receivers") {
-        check(manifestDoc.getElementsByTagName("receiver").length == 0)
+    v20("manifest has one explicit private notification receiver") {
+        val receivers = manifestDoc.getElementsByTagName("receiver")
+        check(receivers.length == 1)
+        val receiver = receivers.item(0) as org.w3c.dom.Element
+        check(receiver.getAttributeNS(androidNs, "name") == "gg.neighbor.musedive.link.NotificationControlReceiver")
+        check(receiver.getAttributeNS(androidNs, "exported") == "false" && receiver.getElementsByTagName("intent-filter").length == 0)
     }
     println("V20 checks done: $count20")
 }

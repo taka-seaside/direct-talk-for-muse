@@ -33,11 +33,11 @@ fun main() {
         expect40(main.split("UiTokens.applySwitchStyle(this)").size - 1 == 4)
         expect40("trackTintList" !in main && "thumbTintList" !in main)
     }
-    check40("manifest version 42, 14 permissions") {
+    check40("manifest version 43, 14 permissions") {
         val m = File("AndroidManifest.xml").readText()
-        expect40("versionCode=\"42\"" in m && "versionName=\"0.42\"" in m)
+        expect40("versionCode=\"43\"" in m && "versionName=\"0.43\"" in m)
         expect40(m.split("uses-permission").size - 1 == 14)
-        expect40("direct-talk-v0.42.apk" in File("build.sh").readText())
+        expect40("direct-talk-v0.43.apk" in File("build.sh").readText())
     }
     println("V40 checks: $count40")
 }

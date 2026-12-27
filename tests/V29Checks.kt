@@ -85,8 +85,8 @@ fun main() {
         expect29("fun switchThumbDrawable(context: Context)" in tokens)
     }
     check29("version owners") {
-        expect29("versionCode=\"42\"" in File("AndroidManifest.xml").readText())
-        expect29("direct-talk-v0.42.apk" in File("build.sh").readText())
+        expect29("versionCode=\"43\"" in File("AndroidManifest.xml").readText())
+        expect29("direct-talk-v0.43.apk" in File("build.sh").readText())
     }
     println("V29Checks: $count29 PASS")
 }
