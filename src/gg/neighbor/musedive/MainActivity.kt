@@ -814,6 +814,13 @@ class MainActivity : Activity() {
             3 -> {
                 body.item(label("設定 ＞ 端末情報 ＞ デバイス名\nMuseGadget-<PRODUCT>-XXXXXX\n例：MuseGadget-FLIP-ABCDEF\n末尾は6桁の英数字（A〜Z・0〜9）。MG-接頭辞は予約済みのため使いません。"))
                 currentName = label("").also { body.item(it) }
+                val recommended = OnboardingValidator.recommendedDeviceName(android.os.Build.MODEL, (1..6).map { "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".random() }.joinToString(""))
+                body.item(label("推奨デバイス名：$recommended"))
+                body.item(button("推奨デバイス名をコピー") {
+                    val clipboard = getSystemService(android.content.ClipboardManager::class.java)
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("device name", recommended))
+                    android.widget.Toast.makeText(this, "コピーしました", android.widget.Toast.LENGTH_SHORT).show()
+                })
                 body.item(button("端末の設定を開く") { openSystem(Settings.ACTION_DEVICE_INFO_SETTINGS, Settings.ACTION_BLUETOOTH_SETTINGS) })
                 body.item(CheckBox(this).apply {
                     text = "デバイス名を変更済み"; minHeight = dp(48); isChecked = nameConfirmed
