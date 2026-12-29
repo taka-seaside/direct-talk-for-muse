@@ -5,7 +5,7 @@ package gg.neighbor.musedive.core.link
  *
  * v0.31: firing requires sustained input, not a short burst. Frames are
  * 40ms; a cough's main burst is roughly 100-300ms and a short backchannel
- * is similar, so 9 above-threshold frames (about 360ms) are required.
+ * is similar, so 6 above-threshold frames (about 240ms) are required.
  * One below-threshold frame (a consonant valley) is tolerated; two in a
  * row reset. The driver's pre-roll keeps the speech head, so the extra
  * decision time does not lose the start of the utterance. */
@@ -16,7 +16,7 @@ internal class BargeInDetector {
     private var refractoryUntil = Long.MIN_VALUE
 
     companion object {
-        const val REQUIRED_FRAMES = 9
+        const val REQUIRED_FRAMES = 6
         const val FRAME_MS = 40L
     }
 
@@ -28,7 +28,7 @@ internal class BargeInDetector {
     }
 
     fun frame(micRms: Double, playbackRms: Double, bluetooth: Boolean, eligible: Boolean, now: Long): Decision {
-        val threshold = maxOf(if (bluetooth) 800.0 else 900.0, playbackRms * if (bluetooth) 0.50 else 0.60)
+        val threshold = maxOf(if (bluetooth) 500.0 else 600.0, playbackRms * if (bluetooth) 0.35 else 0.45)
         if (!eligible || now < refractoryUntil) {
             streak = 0
             misses = 0

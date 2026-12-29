@@ -59,7 +59,7 @@ fun main() {
         // A second cough shortly after must not accumulate into a fire.
         repeat(5) { expect31(!d.frame(4000.0, 0.0, true, true, 400 + it * 40L).fire) }
     }
-    check31("sustained speech fires at about 360ms with one dip tolerated") {
+    check31("sustained speech fires at about 240ms with one dip tolerated") {
         val d = BargeInDetector()
         var firedAt = -1
         for (i in 0 until 12) {
@@ -67,7 +67,7 @@ fun main() {
             if (d.frame(rms, 0.0, true, true, i * 40L).fire) { firedAt = i; break }
         }
         expect31(firedAt == 9)
-        expect31(BargeInDetector.REQUIRED_FRAMES * BargeInDetector.FRAME_MS == 360L)
+        expect31(BargeInDetector.REQUIRED_FRAMES * BargeInDetector.FRAME_MS == 240L)
     }
     check31("reply stall surfaces in UI only while listening") {
         val stalled = UiState.derive(UiInput(paired = true, voiceActive = true,
