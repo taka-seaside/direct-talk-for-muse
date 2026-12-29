@@ -210,8 +210,7 @@ class VoiceCallDriver internal constructor(
     /** CallAudio releases playbackLock before entering here. Lock order is driver -> playbackLock. */
     @Synchronized private fun capture(pcm: ByteArray, gated: Boolean) {
         // F3: the firing frame first takes the normal gateDrop path, never an ordinary append.
-        // Candidate PCM stays private until confirmation, including when playback
-        // naturally drains and the hardware gate opens during the window.
+        // Candidate PCM stays private until confirmation or natural playback end.
         if (!bargeConfirmation.active && uplink.capture(pcm, gated)) wake.trySend(Unit)
         val now = clock()
         val mic = engine.rms()
@@ -227,8 +226,11 @@ class VoiceCallDriver internal constructor(
             !speaking && pcm.size == 1920
         val eligible = captureEligible && gated && playing
         // The detector's refractory applies to new candidates, not confirmation.
-        if (bargeConfirmation.active) {
-            val threshold = maxOf(if (bt) 350.0 else 450.0, play * if (bt) 0.25 else 0.35)
+        if (captureEligible && releaseBargeIfPlaybackEnded()) {
+            // This frame was withheld above; append it exactly once after the held PCM.
+            if (!audioFailed && uplink.capture(pcm, false)) wake.trySend(Unit)
+        } else if (bargeConfirmation.active) {
+            val threshold = maxOf(if (bt) 250.0 else 350.0, play * if (bt) 0.20 else 0.30)
             when (bargeConfirmation.frame(mic, threshold, captureEligible && bargeFrames.size < 32, now)) {
                 BargeInConfirmation.Verdict.RESTORE -> restoreBarge()
                 BargeInConfirmation.Verdict.PENDING -> bargeFrames.addLast(pcm.copyOf())
@@ -261,6 +263,17 @@ class VoiceCallDriver internal constructor(
         bargeConfirmation.reset(); bargeFrames.clear(); bargeRestores++
         setPlaybackDuck(false)
         event("Voice barge: restore=$bargeRestores")
+    }
+    /** Natural drain opens normal capture; it must not interrupt/reserve a response. */
+    private fun releaseBargeIfPlaybackEnded(): Boolean {
+        if (!bargeConfirmation.active || engine.audible() || engine.queuedMs() != 0L ||
+            !idleEligible(false) || speaking) return false
+        val held = bargeFrames.toList()
+        bargeConfirmation.reset(); bargeFrames.clear()
+        if (setPlaybackDuck(false)) {
+            for (frame in held) if (uplink.capture(frame, false)) { bargePreroll++; wake.trySend(Unit) }
+        }
+        return true
     }
     private fun setPlaybackDuck(value: Boolean): Boolean = try {
         engine.duckPlayback(value); true
@@ -524,7 +537,8 @@ class VoiceCallDriver internal constructor(
                     return@coroutineScope if (stopRequested) "MANUAL_STOP" else "REMOTE_STOP"
                 }
                 synchronized(this@VoiceCallDriver) {
-                    if (bargeConfirmation.expired(clock()) || audioFailed) restoreBarge()
+                    // Drain can win without another capture callback. Release before timeout.
+                    if (!releaseBargeIfPlaybackEnded() && (bargeConfirmation.expired(clock()) || audioFailed)) restoreBarge()
                 }
                 if (engine.audible()) renewActivity(Activity.PLAYBACK)
                 if (!stallLogged && replyStalled()) {

@@ -28,7 +28,7 @@ internal class BargeInDetector {
     }
 
     fun frame(micRms: Double, playbackRms: Double, bluetooth: Boolean, eligible: Boolean, now: Long): Decision {
-        val threshold = maxOf(if (bluetooth) 350.0 else 450.0, playbackRms * if (bluetooth) 0.25 else 0.35)
+        val threshold = maxOf(if (bluetooth) 250.0 else 350.0, playbackRms * if (bluetooth) 0.20 else 0.30)
         if (!eligible || now < refractoryUntil) {
             streak = 0
             misses = 0
