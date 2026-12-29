@@ -71,6 +71,7 @@ class VoiceCallSession(
 internal class VoiceUplink {
     data class Frame(val pcm: ByteArray, val epoch: Long, val silent: Boolean)
     private val frames = ArrayDeque<Frame>()
+    private var retained = 0
     private var epoch = 0L
     var ready = false; private set
     var held = false; private set
@@ -83,24 +84,31 @@ internal class VoiceUplink {
     var staleDrops = 0L; private set
     var overflowDrops = 0L; private set
     var invalidFrames = 0L; private set
-    private fun invalidate() { epoch++; staleDrops += frames.size; frames.clear() }
+    private fun invalidate() { epoch++; staleDrops += frames.size; frames.clear(); retained = 0 }
+    @Synchronized fun beginBarge() { invalidate() }
+    @Synchronized fun silence() = Frame(ByteArray(1920), epoch, true)
     @Synchronized fun ready() { ready = true }
     @Synchronized fun hold(value: Boolean) { if (held != value) invalidate(); held = value }
     @Synchronized fun mute(value: Boolean) { if (muted != value) invalidate(); muted = value }
     @Synchronized fun gate(value: Boolean) { if (value && !gated && !muted) invalidate(); gated = value }
     @Synchronized fun stop() { stopped = true; invalidate() }
-    @Synchronized fun capture(pcm: ByteArray, localGate: Boolean): Boolean {
+    @Synchronized fun capture(pcm: ByteArray, localGate: Boolean, retain: Boolean = false): Boolean {
         gate(localGate)
         if (pcm.size != 1920) { invalidFrames++; return false }
         if (!ready) { preReadyDrops++; return false }
         if (held || stopped) { holdDrops++; return false }
         if (!muted && gated) { gateDrops++; return false }
-        // v0.44: onset plus the 500ms confirmation fits with tolerated valleys.
-        if (frames.size == 32) { frames.removeFirst(); overflowDrops++ }
+        // A confirmed prefix (at most 32 frames) must survive the quiet handoff.
+        // Continuing capture keeps its own existing newest-32 bound.
+        if (frames.size - retained == 32) { frames.removeAt(retained); overflowDrops++ }
         frames.addLast(Frame(if (muted) ByteArray(1920) else pcm.copyOf(), epoch, muted))
+        if (retain) retained++
         return true
     }
-    @Synchronized fun poll(): Frame? = if (frames.isEmpty()) null else frames.removeFirst()
+    @Synchronized fun poll(): Frame? = if (frames.isEmpty()) null else {
+        if (retained > 0) retained--
+        frames.removeFirst()
+    }
     @Synchronized fun current(frame: Frame, localGate: Boolean): Boolean {
         gate(localGate)
         return ready && !held && !stopped && (muted || !gated) && frame.epoch == epoch
@@ -154,6 +162,11 @@ class VoiceCallDriver internal constructor(
     private var queuedCancels = 0L
     private var sentCancels = 0L
     private var awaitingBargeCancel = false
+    private var bargeBoundary = 0L
+    private var bargeHandoff = false
+    private var bargeQuietLeft = 0
+    private var bargeQuietSent = 0L
+    private var inputSuppressed = 0L
     private var interruptedAt: Long? = null
     private val idleDetector = IdleActivityDetector()
     private enum class Activity(val label: String) {
@@ -286,10 +299,15 @@ class VoiceCallDriver internal constructor(
     }
     private fun confirmBarge(mic: Double, play: Double, threshold: Double, bt: Boolean, now: Long) {
         val preroll = bargeFrames.toList()
-        // The sender completes the old generation's cancel before releasing this PCM.
+        // Cancel is best effort mapper control, not a speech-model/VAD reset.
+        // Supply quiet PCM before replaying the retained utterance. Missing audio
+        // and a completed socket write do not establish a fresh speech boundary.
         interrupt()
         awaitingBargeCancel = gate.awaitingCancel
-        for (frame in preroll) if (uplink.capture(frame, false)) { bargePreroll++; wake.trySend(Unit) }
+        uplink.beginBarge()
+        bargeBoundary++; bargeQuietLeft = BARGE_QUIET_FRAMES; bargeHandoff = true
+        for (frame in preroll) if (uplink.capture(frame, false, retain = true)) { bargePreroll++; wake.trySend(Unit) }
+        event("Voice barge: quietStart=1 frames=$BARGE_QUIET_FRAMES")
         renewActivity(Activity.BARGE, now)
         bargeFire++
         event("Voice barge: fire=$bargeFire micRms=${mic.toLong()} playRms=${play.toLong()} thr=${threshold.toLong()} bt=${if (bt) 1 else 0}")
@@ -398,6 +416,7 @@ class VoiceCallDriver internal constructor(
             "response.created" -> renewActivity(Activity.RESPONSE)
             "response.done", "response.completed" -> renewActivity(Activity.RESPONSE_END)
             "hatch.voice.turn_started", "hatch.voice.turn_settled" -> trackTurn(e)
+            "hatch.voice.input_suppressed" -> { inputSuppressed++; event("Voice input: suppressed=$inputSuppressed") }
         }
         if (kind?.contains("transcript") == true || kind == "conversation.item.input_audio_transcription.completed") {
             // Text is neither retained nor inspected. Gate words verdict only preserves SDK semantics.
@@ -518,31 +537,60 @@ class VoiceCallDriver internal constructor(
                         catch (e: CancellationException) { throw e }
                         catch (_: Exception) { event("Voice cancel: failed=1") }
                     }
-                    synchronized(this@VoiceCallDriver) { sentCancels++ }
+                    synchronized(this@VoiceCallDriver) {
+                        sentCancels++
+                        // A tagged old identity can arrive after a fresh speech
+                        // boundary released the reservation. Its late cancel
+                        // still needs a full quiet interval before our speech.
+                        if (bargeHandoff) { bargeBoundary++; bargeQuietLeft = BARGE_QUIET_FRAMES }
+                    }
                     continue
                 }
                 if (synchronized(this@VoiceCallDriver) { awaitingBargeCancel }) {
                     wake.receive(); continue
                 }
+                val boundary = synchronized(this@VoiceCallDriver) { bargeBoundary.takeIf { bargeQuietLeft > 0 } }
+                if (boundary != null) {
+                    val quiet = uplink.silence()
+                    try {
+                        val wrote = session.sendStreamBodyGenerated(sid, canSend = {
+                            synchronized(this@VoiceCallDriver) {
+                                boundary == bargeBoundary && queuedCancels == sentCancels && !awaitingBargeCancel &&
+                                    uplink.current(quiet, engine.localGated()) && protocol.maySend()
+                            }
+                        }, data = { append(quiet.pcm) })
+                        if (wrote) {
+                            synchronized(this@VoiceCallDriver) {
+                                sent++; silenceSent++; bargeQuietSent++
+                                if (boundary == bargeBoundary) bargeQuietLeft--
+                            }
+                            protocol.sentFrame()
+                            // Pace all 600ms, including the last frame, so the
+                            // peer can process cancellation before speech resumes.
+                            delay(BargeInDetector.FRAME_MS)
+                            synchronized(this@VoiceCallDriver) {
+                                if (boundary == bargeBoundary && bargeQuietLeft == 0) event("Voice barge: quietComplete=1")
+                            }
+                        } else withTimeoutOrNull(20) { wake.receive() }
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { protocol.fail(VoiceFailure.SEND_FAILED); wake.trySend(Unit); return@launch }
+                    continue
+                }
                 val frame = pending ?: uplink.poll()
                 if (frame == null) { wake.receive(); continue }
                 pending = frame
                 val pcm = frame.pcm
+                val sendingBoundary = synchronized(this@VoiceCallDriver) { bargeBoundary }
                 try {
                     if (session.sendStreamBodyGenerated(sid, canSend = {
                             synchronized(this@VoiceCallDriver) {
-                                queuedCancels == sentCancels && !awaitingBargeCancel &&
+                                queuedCancels == sentCancels && !awaitingBargeCancel && bargeQuietLeft == 0 &&
                                     uplink.current(frame, engine.localGated()) && protocol.maySend()
                             }
-                        }, data = {
-                            (MuseJson.sorted(buildJsonObject {
-                                put("type", "input_audio_buffer.append")
-                                put("audio", Base64.getEncoder().encodeToString(pcm))
-                                put("send_timestamp_ms", epochMs())
-                            }) + "\n").encodeToByteArray()
-                        })) {
+                        }, data = { append(pcm) })) {
                         synchronized(this@VoiceCallDriver) {
                             sent++; if (frame.silent) silenceSent++ else contentSent++
+                            if (sendingBoundary == bargeBoundary) bargeHandoff = false
                         }
                         protocol.sentFrame()
                         pending = null
@@ -581,6 +629,11 @@ class VoiceCallDriver internal constructor(
             @Suppress("UNREACHABLE_CODE") "COMPLETE"
         } finally { uplink.stop(); sending.cancel() }
     }
+    private fun append(pcm: ByteArray) = (MuseJson.sorted(buildJsonObject {
+        put("type", "input_audio_buffer.append")
+        put("audio", Base64.getEncoder().encodeToString(pcm))
+        put("send_timestamp_ms", epochMs())
+    }) + "\n").encodeToByteArray()
     private suspend fun drain(protocol: VoiceProtocol) {
         val start = clock()
         val allowance = minOf(5200L, engine.queuedMs().coerceAtLeast(0) + 200)
@@ -630,7 +683,7 @@ class VoiceCallDriver internal constructor(
     @Synchronized fun stats(): String {
         val now = clock()
         observeIdleAge(now)
-        return "sent=$sent content=$contentSent silence=$silenceSent ${uplink.metrics()} downCount=$received downBytes=$receivedBytes fencedDrop=$fencedDrops transcriptCount=$wordsCount readyMs=$readyAt working=${activeTurns.size} audioClosed=${if (audioClosed) 1 else 0} bargeFire=$bargeFire bargeCandidate=$bargeCandidates bargeRestore=$bargeRestores bargePreroll=$bargePreroll echoMaxRms=${echoMaxRms.toLong()} echoMaxPlayRms=${echoMaxPlayRms.toLong()} bargePeakPermille=$bargePeakPermille bargeMaxStreak=$bargeMaxStreak ${engine.diagnostics()} ${idleDetector.metrics()} idleExtend=$idleExtend idlePlayback=$idlePlayback idleSrvSession=$idleSrvSession idleSrvResp=$idleSrvResp idleSrvRespEnd=$idleSrvRespEnd idleSrvTurn=$idleSrvTurn idleSrvSettle=$idleSrvSettle idleLast=${idleLast.label} idleAgeMs=${now - activity} idleMaxAgeMs=$idleMaxAgeMs stall=$stallCount stalled=${if (replyStalled(now)) 1 else 0} route=${if (engine.bluetoothRoute()) "bt" else "body"}"
+        return "sent=$sent content=$contentSent silence=$silenceSent bargeQuiet=$bargeQuietSent bargeQuietLeft=$bargeQuietLeft inputSuppressed=$inputSuppressed ${uplink.metrics()} downCount=$received downBytes=$receivedBytes fencedDrop=$fencedDrops transcriptCount=$wordsCount readyMs=$readyAt working=${activeTurns.size} audioClosed=${if (audioClosed) 1 else 0} bargeFire=$bargeFire bargeCandidate=$bargeCandidates bargeRestore=$bargeRestores bargePreroll=$bargePreroll echoMaxRms=${echoMaxRms.toLong()} echoMaxPlayRms=${echoMaxPlayRms.toLong()} bargePeakPermille=$bargePeakPermille bargeMaxStreak=$bargeMaxStreak ${engine.diagnostics()} ${idleDetector.metrics()} idleExtend=$idleExtend idlePlayback=$idlePlayback idleSrvSession=$idleSrvSession idleSrvResp=$idleSrvResp idleSrvRespEnd=$idleSrvRespEnd idleSrvTurn=$idleSrvTurn idleSrvSettle=$idleSrvSettle idleLast=${idleLast.label} idleAgeMs=${now - activity} idleMaxAgeMs=$idleMaxAgeMs stall=$stallCount stalled=${if (replyStalled(now)) 1 else 0} route=${if (engine.bluetoothRoute()) "bt" else "body"}"
     }
     @Synchronized internal fun connectingStep(step: Int) { connectStep = step; publishTransition() }
     /** The user spoke, then nothing came back: no server event, no audio,
@@ -678,5 +731,7 @@ class VoiceCallDriver internal constructor(
     companion object {
         internal const val MAX_PLAYBACK_BYTES = 24000 * 2 * 5
         internal const val STALL_MS = 10_000L
+        // Bounded interoperability guard, not a negotiated provider VAD setting.
+        internal const val BARGE_QUIET_FRAMES = 15
     }
 }

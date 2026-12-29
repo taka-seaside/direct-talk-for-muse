@@ -50,7 +50,20 @@ private suspend fun V6Fixture.play44(created: Boolean = true) {
     engine.localGate = true; engine.audibleOutput = true; engine.queued = 40
 }
 
-fun main() = runBlocking {
+/** Assert the actual wire prefix, then return only copied/continuing capture. */
+private fun quiet44(events: List<JsonObject>, cancels: Int = 1): List<JsonObject> {
+    check(events.take(cancels).all { it.string("type") == "response.cancel" })
+    val appends = events.drop(cancels)
+    check(appends.size >= 15)
+    appends.take(15).forEach {
+        check(it.string("type") == "input_audio_buffer.append")
+        check(Base64.getDecoder().decode(it.string("audio")).contentEquals(ByteArray(1920)))
+    }
+    return appends.drop(15)
+}
+
+fun main(args: Array<String>) = runBlocking {
+    if (args.contentEquals(arrayOf("--handoff-only"))) { handoffChecks44(); return@runBlocking }
     v44("candidate ducks without flush or uplink and cough restores") {
         val h = Barge44(); h.ready(); h.candidate()
         check(h.engine.flushes == 0 && h.driver.uplink.count() == 0)
@@ -220,11 +233,11 @@ fun main() = runBlocking {
     v44("confirmed speech sends one cancel and all 18 exact appends") {
         peer44(this) { advance ->
             play44(); repeat(18) { frame44(advance, value = it + 1) }
-            awaitState { received.size == 19 }
+            awaitState { received.size == 34 }
             check(received.first().string("type") == "response.cancel")
             val cancels = received.filter { it.string("type") == "response.cancel" }
             check(cancels.size == 1 && cancels.single().string("response_id") == "private-provider")
-            val appends = received.filter { it.string("type") == "input_audio_buffer.append" }
+            val appends = quiet44(received.toList())
             check(appends.size == 18 && !engine.ducked && engine.flushes == 1)
             appends.forEachIndexed { i, e -> check(Base64.getDecoder().decode(e.string("audio")).all { it == (i + 1).toByte() }) }
             send(v6audio()); send(v6speech("next")); send(v6turn("next")); send(response44(id = "next-response")); send(v6audio("next-response"))
@@ -240,7 +253,7 @@ fun main() = runBlocking {
             send(v6audio()); awaitState { "downCount=2 " in call.stats() }
             check(received.isEmpty())
             send(response44()); send(response44())
-            awaitState { received.size == 19 }
+            awaitState { received.size == 34 }
             check(received.first().string("type") == "response.cancel")
             send(v6speech("next")); send(v6turn("next")); send(response44(id = "next-response")); send(v6audio("next-response"))
             awaitState { engine.inputs.size == 2 }
@@ -252,7 +265,7 @@ fun main() = runBlocking {
             play44(); repeat(6) { frame44(advance) }
             send(response44("response.done")); send(v6audio()); awaitState { engine.inputs.size == 2 }
             repeat(12) { frame44(advance) }
-            awaitState { received.size == 18 }
+            awaitState { received.size == 33 }
             check(received.none { it.string("type") == "response.cancel" } && engine.flushes == 1 && !engine.ducked)
         }
     }
@@ -267,9 +280,10 @@ fun main() = runBlocking {
                 check(received.isEmpty()) { "New speech escaped before the late response could be cancelled" }
                 send(response44())
             }
-            awaitState { received.size == 19 }
-            // Model a peer that suppresses input arriving before cancellation.
-            val suppressed = received.first().string("type") != "response.cancel"
+            awaitState { received.size == 34 }
+            // A peer also needs an audio boundary, not just ordered cancellation.
+            val suppressed = received.first().string("type") != "response.cancel" ||
+                received.drop(1).take(15).any { Base64.getDecoder().decode(it.string("audio")).any { b -> b != 0.toByte() } }
             if (suppressed) send(v6event("hatch.voice.input_suppressed") { put("item_id", "new-input") })
             else {
                 send(v6speech("new-input"))
@@ -277,7 +291,7 @@ fun main() = runBlocking {
                 send(v6turn("new-input", "new-message"))
             }
             check(!suppressed) { "Peer would suppress the post-barge utterance" }
-            val appends = received.drop(1)
+            val appends = quiet44(received.toList())
             check(appends.size == 18)
             appends.forEachIndexed { i, e ->
                 check(e.string("type") == "input_audio_buffer.append")
@@ -295,9 +309,9 @@ fun main() = runBlocking {
             check(engine.inputs.last().contentEquals(byteArrayOf(9, 3)))
             check(received.count { it.string("type") == "response.cancel" } == 1)
             frame44(advance, value = 19); frame44(advance, 0.0, value = 0)
-            awaitState { received.size == 21 }
-            check(Base64.getDecoder().decode(received[19].string("audio")).all { it == 19.toByte() })
-            check(Base64.getDecoder().decode(received[20].string("audio")).all { it == 0.toByte() })
+            awaitState { received.size == 36 }
+            check(Base64.getDecoder().decode(received[34].string("audio")).all { it == 19.toByte() })
+            check(Base64.getDecoder().decode(received[35].string("audio")).all { it == 0.toByte() })
         }
     }
     v44("new speech boundary does not inherit an unresolved old cancel reservation") {
@@ -310,12 +324,13 @@ fun main() = runBlocking {
             // A fresh server speech boundary can also resolve the handoff.
             send(v6speech("new-input")); send(v6turn("new-input", "new-message"))
             send(response44(id = "new-response")); send(v6audio("new-response"))
-            awaitState { received.size == 18 && engine.inputs.size == 2 }
+            awaitState { received.size == 33 && engine.inputs.size == 2 }
+            check(quiet44(received.toList(), cancels = 0).size == 18)
             send(v6event("response.created") {
                 put("item_id", "old-input")
                 put("response", buildJsonObject { put("id", "late-old-response") })
             })
-            awaitState { received.size == 19 }
+            awaitState { received.size == 34 }
             check(received.last().string("response_id") == "late-old-response")
             send(v6audio("late-old-response")); send(v6audio("new-response"))
             awaitState { engine.inputs.size == 3 }
@@ -333,8 +348,8 @@ fun main() = runBlocking {
                 put("item_id", "old-input")
                 put("response", buildJsonObject { put("id", "private-provider") })
             })
-            awaitState { received.size == 18 }
-            check(received.all { it.string("type") == "input_audio_buffer.append" })
+            awaitState { received.size == 33 }
+            check(quiet44(received.toList(), cancels = 0).size == 18)
             send(response44()); send(v6audio())
             send(v6speech("new-input")); send(v6turn("new-input", "new-message"))
             send(response44(id = "new-response")); send(v6audio("new-response"))
@@ -350,5 +365,151 @@ fun main() = runBlocking {
             call.stop()
         }
     }
+    handoffChecks44()
     println("PASS: $passed44 v0.44 checks.")
+}
+
+private suspend fun CoroutineScope.handoffChecks44() {
+    for (late in listOf(false, true)) v44("peer gets a paced quiet boundary before speech without a cancel ACK late=$late") {
+        virtualCall(idleMs = 180_000) { f, clock, result ->
+            f.send(v6speech("old-input")); f.send(v6turn("old-input", "old-message"))
+            f.send(v6event("input_audio_buffer.speech_stopped"))
+            if (!late) f.send(response44())
+            f.send(v6audio()); clock.advanceBy(0)
+            f.engine.localGate = true; f.engine.audibleOutput = true; f.engine.queued = 40
+            repeat(18) { i -> f.frame44({ clock.advanceBy(it) }, value = i + 1) }
+            clock.advanceBy(0)
+            if (late) {
+                check(f.received.isEmpty())
+                clock.advanceBy(250); check(f.received.isEmpty())
+                f.send(response44()); clock.advanceBy(0)
+            }
+            val cancelledAt = clock.now
+            // Model a peer that processes cancellation asynchronously (120ms)
+            // and requires 600ms quiet PCM to close the previous VAD segment.
+            // A socket write, a wall-clock delay alone, or a burst of zeros fails.
+            check(f.received.size == 2 && f.received.first().string("type") == "response.cancel") {
+                "Speech crossed the handoff before a paced quiet boundary"
+            }
+            repeat(15) { i ->
+                val last = f.received.last()
+                check(last.string("type") == "input_audio_buffer.append")
+                check(Base64.getDecoder().decode(last.string("audio")).contentEquals(ByteArray(1920)))
+                check(clock.now - cancelledAt == i * 40L)
+                clock.advanceBy(39); check(f.received.size == i + 2)
+                clock.advanceBy(1)
+                if (i < 14) check(f.received.size == i + 3)
+            }
+            val accepted = clock.now - cancelledAt >= 120 && f.received.size == 34 &&
+                quiet44(f.received.toList()).size == 18
+            if (!accepted) f.send(v6event("hatch.voice.input_suppressed") { put("item_id", "new-input") })
+            check(accepted) { "Peer suppressed speech without a processed cancel and quiet boundary" }
+            quiet44(f.received.toList()).forEachIndexed { i, e ->
+                check(Base64.getDecoder().decode(e.string("audio")).all { it == (i + 1).toByte() })
+            }
+            // No response.done/completed ACK was required to send the new speech.
+            f.send(v6speech("new-input")); f.send(v6turn("new-input", "new-message"))
+            f.send(response44(id = "new-response")); f.send(v6audio("new-response")); clock.advanceBy(0)
+            check(f.engine.inputs.size == 2 && f.events.any { it == "Voice barge: quietComplete=1" })
+            check("bargeQuiet=15 " in f.call.stats())
+            f.call.stop(); check(result.await().endCall)
+        }
+    }
+    v44("continuing capture during quiet preserves all 18 onset and 15 following frames") {
+        virtualCall(idleMs = 180_000) { f, clock, result ->
+            f.send(response44()); f.send(v6audio()); clock.advanceBy(0)
+            f.engine.localGate = true; f.engine.audibleOutput = true; f.engine.queued = 40
+            repeat(18) { i -> f.frame44({ clock.advanceBy(it) }, value = i + 1) }
+            clock.advanceBy(0)
+            repeat(15) { i -> f.frame44({ clock.advanceBy(it) }, value = i + 19) }
+            clock.advanceBy(0)
+            val speech = quiet44(f.received.toList())
+            check(speech.size == 33 && "overflowDrop=0 " in f.call.stats())
+            speech.forEachIndexed { i, e -> check(Base64.getDecoder().decode(e.string("audio")).all { it == (i + 1).toByte() }) }
+            f.call.stop(); check(result.await().endCall)
+        }
+    }
+    v44("tagged old cancellation during the quiet handoff restarts the full interval") {
+        virtualCall(idleMs = 180_000) { f, clock, result ->
+            f.send(v6speech("old-input")); f.send(v6turn("old-input", "old-message"))
+            f.send(v6event("input_audio_buffer.speech_stopped")); f.send(v6audio()); clock.advanceBy(0)
+            f.engine.localGate = true; f.engine.audibleOutput = true; f.engine.queued = 40
+            repeat(18) { f.frame44({ clock.advanceBy(it) }) }; clock.advanceBy(0)
+            check(f.received.isEmpty())
+            f.send(v6speech("new-input")); clock.advanceBy(0)
+            clock.advanceBy(560)
+            check(f.received.size == 15)
+            // A tagged old identity arrives during the final quiet-frame delay.
+            f.send(v6event("response.created") {
+                put("item_id", "old-input"); put("response", buildJsonObject { put("id", "late-old-response") })
+            }); clock.advanceBy(40)
+            check(f.received[15].string("response_id") == "late-old-response")
+            check(f.received.size == 17)
+            clock.advanceBy(599); check(f.received.size == 31)
+            check(f.received.filter { it.string("type") == "input_audio_buffer.append" }.all {
+                Base64.getDecoder().decode(it.string("audio")).contentEquals(ByteArray(1920))
+            })
+            clock.advanceBy(1)
+            check(quiet44(f.received.drop(15), cancels = 1).size == 18)
+            f.send(v6turn("new-input", "new-message")); f.send(response44(id = "new-response"))
+            f.send(v6audio("new-response")); clock.advanceBy(0)
+            check(f.engine.inputs.size == 2 && f.received.count { it.string("type") == "response.cancel" } == 1)
+            f.call.stop(); check(result.await().endCall)
+        }
+    }
+    v44("protected prefix stays bounded and invalidates polled pre-barge PCM") {
+        val q = VoiceUplink(); q.ready(); q.capture(ByteArray(1920) { 99 }, false)
+        val old = q.poll()!!; q.beginBarge(); check(!q.current(old, false))
+        repeat(32) { i -> q.capture(ByteArray(1920) { (i + 1).toByte() }, false, retain = true) }
+        repeat(40) { i -> q.capture(ByteArray(1920) { (i + 40).toByte() }, false) }
+        check(q.count() == 64 && q.overflowDrops == 8L)
+        repeat(32) { check(q.poll()!!.pcm[0] == (it + 1).toByte()) }
+        repeat(32) { check(q.poll()!!.pcm[0] == (it + 48).toByte()) }
+        check(q.poll() == null)
+    }
+    for (mode in listOf("mute", "hold", "gate", "stop", "remote")) v44("quiet handoff respects $mode and never replays invalidated speech") {
+        virtualCall(idleMs = 180_000) { f, clock, result ->
+            f.send(response44()); f.send(v6audio()); clock.advanceBy(0)
+            f.engine.localGate = true; f.engine.audibleOutput = true; f.engine.queued = 40
+            repeat(18) { f.frame44({ clock.advanceBy(it) }) }; clock.advanceBy(0)
+            check(f.received.size == 2)
+            when (mode) {
+                "mute" -> f.call.setMuted(true)
+                "hold" -> f.send(v6event("hatch.voice.switch_input_hold") { put("held", true) })
+                "gate" -> { f.engine.localGate = true; f.engine.capture(ByteArray(1920), true) }
+                "stop" -> f.call.stop()
+                "remote" -> f.send(v6event("conversation.item.added") {
+                    put("item", buildJsonObject { put("type", "session_control"); put("call_id", "private-control"); put("name", "stop") })
+                })
+            }
+            clock.advanceBy(0); val before = f.received.size
+            clock.advanceBy(1000)
+            if (mode in listOf("hold", "gate", "stop", "remote")) check(f.received.size == before)
+            check(f.received.drop(1).all { Base64.getDecoder().decode(it.string("audio")).contentEquals(ByteArray(1920)) })
+            if (mode == "hold") f.send(v6event("hatch.voice.switch_input_hold") { put("held", false) })
+            if (mode == "gate") f.engine.localGate = false
+            if (mode == "mute") f.call.setMuted(false)
+            clock.advanceBy(1000)
+            check(f.received.drop(1).all { Base64.getDecoder().decode(it.string("audio")).contentEquals(ByteArray(1920)) })
+            if (mode !in listOf("stop", "remote")) {
+                f.engine.capture(ByteArray(1920) { 8 }, false); clock.advanceBy(0)
+                check(Base64.getDecoder().decode(f.received.last().string("audio")).all { it == 8.toByte() })
+                f.call.stop()
+            }
+            check(result.await().endCall)
+        }
+    }
+    v44("manual interrupt adds no quiet prefix and suppression diagnostics contain no peer values") {
+        virtualCall(idleMs = 180_000) { f, clock, result ->
+            f.send(response44()); clock.advanceBy(0); f.call.interrupt(); clock.advanceBy(0)
+            f.engine.capture(ByteArray(1920) { 9 }, false); clock.advanceBy(0)
+            check(f.received.size == 2 && f.received.first().string("type") == "response.cancel")
+            check(Base64.getDecoder().decode(f.received.last().string("audio")).all { it == 9.toByte() })
+            f.send(v6event("hatch.voice.input_suppressed") { put("item_id", "private-item"); put("reason", "private-error") })
+            clock.advanceBy(0)
+            check(f.events.single { it.startsWith("Voice input:") } == "Voice input: suppressed=1")
+            check("inputSuppressed=1 " in f.call.stats() && "bargeQuiet=0 " in f.call.stats())
+            f.call.stop(); check(result.await().endCall)
+        }
+    }
 }

@@ -130,9 +130,11 @@ internal suspend fun v08Checks() {
             engine.localGate = true; engine.audibleOutput = true; engine.rawRms = 2000.0
             val reused = ByteArray(1920)
             for (i in 1..18) { reused.fill(i.toByte()); engine.capture(reused, true); reused.fill(99); captureNow += 40 }
-            awaitState { received.size >= 19 }
+            awaitState { received.size >= 34 }
             check(received.count { it.string("type") == "response.cancel" } == 1)
-            val frames = received.filter { it.string("type") == "input_audio_buffer.append" }
+            val appends = received.filter { it.string("type") == "input_audio_buffer.append" }
+            check(appends.take(15).all { Base64.getDecoder().decode(it.string("audio")).contentEquals(ByteArray(1920)) })
+            val frames = appends.drop(15)
             check(frames.size == 18)
             frames.forEachIndexed { i, e -> check(Base64.getDecoder().decode(e.string("audio")).all { it == (i + 1).toByte() }) }
             call.stop()
@@ -150,7 +152,7 @@ internal suspend fun v08Checks() {
             send(v6audio()); awaitState { engine.inputs.size == 2 }
             engine.localGate = true; engine.queued = 40; engine.rawRms = 2000.0
             repeat(18) { engine.capture(ByteArray(1920) { 7 }, true); captureNow += 40 }
-            awaitState { received.size >= 18 }
+            awaitState { received.size >= 33 }
             check(received.all { it.string("type") == "input_audio_buffer.append" } && engine.flushes == 1)
             send(v6audio()); send(v6speech()); send(v6turn())
             send(v6event("input_audio_buffer.speech_stopped")); send(response()); send(v6audio("next-provider"))
