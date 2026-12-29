@@ -246,7 +246,7 @@ class VoiceCallDriver internal constructor(
             // This frame was withheld above; append it exactly once after the held PCM.
             if (!audioFailed && uplink.capture(pcm, false)) wake.trySend(Unit)
         } else if (bargeConfirmation.active) {
-            val threshold = maxOf(if (bt) 250.0 else 350.0, play * if (bt) 0.20 else 0.30)
+            val threshold = maxOf(if (bt) 180.0 else 280.0, play * if (bt) 0.15 else 0.25)
             when (bargeConfirmation.frame(mic, threshold, captureEligible && bargeFrames.size < 32, now)) {
                 BargeInConfirmation.Verdict.RESTORE -> restoreBarge()
                 BargeInConfirmation.Verdict.PENDING -> bargeFrames.addLast(pcm.copyOf())
