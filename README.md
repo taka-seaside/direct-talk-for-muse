@@ -40,7 +40,7 @@ Raspberry Piなどの常駐機は不要です。
 
 ```text
 Direct Talk for Muse を導入したいです。
-https://github.com/taka-seaside/direct-talk-for-muse をクローンして、
+https://github.com/tk-seaside-dev/direct-talk-for-muse をクローンして、
 READMEの手順どおりにビルド環境（JDK 17 / Android SDK 35）を整え、
 ./setup-tools.sh と ./build.sh でAPKを作って渡してください。
 ビルドできたら、インストール後の初期設定（ペアリング、権限、
@@ -61,7 +61,7 @@ READMEの手順どおりにビルド環境（JDK 17 / Android SDK 35）を整え
 build-tools/35.0.0）、bash、Python 3、curl。Gradleは使いません。
 
 ```bash
-git clone https://github.com/taka-seaside/direct-talk-for-muse.git
+git clone https://github.com/tk-seaside-dev/direct-talk-for-muse.git
 cd direct-talk-for-muse
 ./setup-tools.sh   # 依存JARとKotlinコンパイラ/R8を取得（SHA-256固定）
 ./build.sh         # direct-talk-v0.50.apk を生成し、署名・権限等を検査
