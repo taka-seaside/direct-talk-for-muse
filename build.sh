@@ -9,7 +9,7 @@ SDK_ROOT="${ANDROID_SDK_ROOT:-/home/hatch/android-sdk}"
 BT="$SDK_ROOT/build-tools/35.0.0"
 AJAR="$SDK_ROOT/platforms/android-35/android.jar"
 KOTLINC="$PWD/tools/kotlinc/bin/kotlinc"
-APK="$PWD/direct-talk-v0.44.apk"
+APK="$PWD/direct-talk-v0.50.apk"
 python3 - <<'PY'
 from pathlib import Path
 import shutil
@@ -30,7 +30,7 @@ sha256sum libs/*.jar > out/dependency-sha256.txt
 printf '== aapt2 ==\n'
 "$BT/aapt2" compile --dir res -o out/res.zip
 "$BT/aapt2" link -o out/base.apk -I "$AJAR" --manifest AndroidManifest.xml \
-    --min-sdk-version 26 --target-sdk-version 35 --version-code 44 --version-name 0.44 out/res.zip
+    --min-sdk-version 26 --target-sdk-version 35 --version-code 50 --version-name 0.50 out/res.zip
 printf '== Java audio (Android API only, Java 8) ==\n'
 mkdir -p out/java
 mapfile -t JAVA_SOURCES < <(find src-java -name '*.java' -type f | sort)

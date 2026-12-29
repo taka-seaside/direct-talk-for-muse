@@ -64,7 +64,7 @@ build-tools/35.0.0）、bash、Python 3、curl。Gradleは使いません。
 git clone https://github.com/taka-seaside/direct-talk-for-muse.git
 cd direct-talk-for-muse
 ./setup-tools.sh   # 依存JARとKotlinコンパイラ/R8を取得（SHA-256固定）
-./build.sh         # direct-talk-v0.44.apk を生成し、署名・権限等を検査
+./build.sh         # direct-talk-v0.50.apk を生成し、署名・権限等を検査
 ./test.sh          # オフラインのJVMテスト（任意）
 ```
 
