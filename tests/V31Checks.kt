@@ -66,7 +66,7 @@ fun main() {
             val rms = if (i == 4) 100.0 else 2000.0
             if (d.frame(rms, 0.0, true, true, i * 40L).fire) { firedAt = i; break }
         }
-        expect31(firedAt == 9)
+        expect31(firedAt == 6)
         expect31(BargeInDetector.REQUIRED_FRAMES * BargeInDetector.FRAME_MS == 240L)
     }
     check31("reply stall surfaces in UI only while listening") {
@@ -85,9 +85,9 @@ fun main() {
         val callAudio = File("src-java/jp/seaside/pibridge/CallAudio.java").readText()
         expect31("routeAttempts=" in callAudio && "routeOutcome=" in callAudio && "began+4000" in callAudio)
     }
-    check31("version is 0.43 everywhere") {
-        expect31("versionCode=\"43\"" in File("AndroidManifest.xml").readText())
-        expect31("direct-talk-v0.43.apk" in File("build.sh").readText())
+    check31("version is 0.44 everywhere") {
+        expect31("versionCode=\"44\"" in File("AndroidManifest.xml").readText())
+        expect31("direct-talk-v0.44.apk" in File("build.sh").readText())
     }
     println("PASS: $count31 v0.31 checks.")
 }

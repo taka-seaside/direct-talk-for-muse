@@ -7,6 +7,7 @@ test -f out/classes.jar || { echo 'Run ./build.sh first'; exit 1; }
 CP="$PWD/out/classes.jar:$PWD/out/audio-java.jar"
 for dep in libs/*.jar; do CP="$CP:$PWD/$dep"; done
 tools/kotlinc/bin/kotlinc -jvm-target 17 -Xfriend-paths="$PWD/out/classes.jar" -no-stdlib -no-reflect -classpath "$CP" -d out/checks.jar tests/*.kt
+java -cp "out/checks.jar:$CP" directtest.V44ChecksKt | tee out/v44-checks.txt
 java -cp "out/checks.jar:$CP" directtest.V43ChecksKt | tee out/v43-checks.txt
 java -cp "out/checks.jar:$CP" directtest.V42ChecksKt | tee out/v42-checks.txt
 java -cp "out/checks.jar:$CP" directtest.V41ChecksKt | tee out/v41-checks.txt
@@ -55,6 +56,7 @@ javac -encoding UTF-8 --release 8 -classpath "$AJAR" -d out/java-checks src-java
 java -cp out/java-checks jp.seaside.pibridge.AudioCoreTests | tee out/java-checks.txt
 java -cp "out/java-checks:$AJAR" jp.seaside.pibridge.CallAudioCueTests | tee out/cue-checks.txt
 java -cp "out/java-checks:$AJAR" jp.seaside.pibridge.V08AudioTests | tee out/v08-audio-checks.txt
+java -cp "out/java-checks:$AJAR" jp.seaside.pibridge.V44AudioTests | tee out/v44-audio-checks.txt
 python3 - <<'PY'
 from pathlib import Path
 counts = [sum(line.startswith('PASS ') for line in (Path('out')/name).read_text().splitlines())
@@ -128,7 +130,11 @@ v42 = sum(line.startswith('PASS ') for line in Path('out/v42-checks.txt').read_t
 assert v42 == 8, 'All v0.42 pocket consecutive auto-start checks must run'
 v43 = sum(line.startswith('PASS ') for line in Path('out/v43-checks.txt').read_text().splitlines())
 assert v43 == 43, 'All v0.43 reply, interrupt, BLE drain, TTS deadline and private receiver checks must run'
-text = f'PASS: {sum(counts) + review + v16 + v17 + v18 + v19 + v20 + v21 + v22 + v23 + v24 + v25 + v26 + v27 + v28 + v29 + v30 + v31 + v32 + v33 + v34 + v35 + v36 + v37 + v38 + v39 + v40 + v41 + v42 + v43} tests (Kotlin {sum(counts[:10]) + review + v16 + v17 + v18 + v19 + v20 + v21 + v22 + v23 + v24 + v25 + v26 + v27 + v28 + v29 + v30 + v31 + v32 + v33 + v34 + v35 + v36 + v37 + v38 + v39 + v40 + v41 + v42 + v43} = core {counts[0]} + v0.6 {counts[1]} + v0.7 {counts[2]} + v0.8 {counts[3]} + v0.10 {counts[4]} + v0.11 {counts[5]} + v0.12 {counts[6]} + v0.13 {counts[7]} + v0.14 {counts[8]} + v0.15 {counts[9]} + v0.15 review {review} + v0.16 {v16} + v0.17 {v17} + v0.18 {v18} + v0.19 {v19} + v0.20 {v20} + v0.21 {v21} + v0.22 {v22} + v0.23 {v23} + v0.24 {v24} + v0.25 {v25} + v0.26 {v26} + v0.27 {v27} + v0.28 {v28} + v0.29 {v29} + v0.30 {v30} + v0.31 {v31} + v0.32 {v32} + v0.33 {v33} + v0.34 {v34} + v0.35 {v35} + v0.36 {v36} + v0.37 {v37} + v0.38 {v38} + v0.39 {v39} + v0.40 {v40} + v0.41 {v41} + v0.42 {v42} + v0.43 {v43}; Java {sum(counts[10:])} = core {counts[10]} + cues {counts[11]} + v0.8 {counts[12]}). Synthetic data only.'
+v44 = sum(line.startswith('PASS ') for line in Path('out/v44-checks.txt').read_text().splitlines())
+assert v44 == 26, 'All v0.44 candidate, confirmation, lifecycle, PCM and cancellation checks must run'
+v44java = sum(line.startswith('PASS ') for line in Path('out/v44-audio-checks.txt').read_text().splitlines())
+assert v44java == 2, 'Actual Java playback duck and partial-write checks must run'
+text = f'PASS: {sum(counts) + review + v16 + v17 + v18 + v19 + v20 + v21 + v22 + v23 + v24 + v25 + v26 + v27 + v28 + v29 + v30 + v31 + v32 + v33 + v34 + v35 + v36 + v37 + v38 + v39 + v40 + v41 + v42 + v43 + v44 + v44java} tests (Kotlin {sum(counts[:10]) + review + v16 + v17 + v18 + v19 + v20 + v21 + v22 + v23 + v24 + v25 + v26 + v27 + v28 + v29 + v30 + v31 + v32 + v33 + v34 + v35 + v36 + v37 + v38 + v39 + v40 + v41 + v42 + v43 + v44} = core {counts[0]} + v0.6 {counts[1]} + v0.7 {counts[2]} + v0.8 {counts[3]} + v0.10 {counts[4]} + v0.11 {counts[5]} + v0.12 {counts[6]} + v0.13 {counts[7]} + v0.14 {counts[8]} + v0.15 {counts[9]} + v0.15 review {review} + v0.16 {v16} + v0.17 {v17} + v0.18 {v18} + v0.19 {v19} + v0.20 {v20} + v0.21 {v21} + v0.22 {v22} + v0.23 {v23} + v0.24 {v24} + v0.25 {v25} + v0.26 {v26} + v0.27 {v27} + v0.28 {v28} + v0.29 {v29} + v0.30 {v30} + v0.31 {v31} + v0.32 {v32} + v0.33 {v33} + v0.34 {v34} + v0.35 {v35} + v0.36 {v36} + v0.37 {v37} + v0.38 {v38} + v0.39 {v39} + v0.40 {v40} + v0.41 {v41} + v0.42 {v42} + v0.43 {v43} + v0.44 {v44}; Java {sum(counts[10:]) + v44java} = core {counts[10]} + cues {counts[11]} + v0.8 {counts[12]} + v0.44 {v44java}). Synthetic data only.'
 print(text)
 Path('out/test-summary.txt').write_text(text+'\n')
 PY

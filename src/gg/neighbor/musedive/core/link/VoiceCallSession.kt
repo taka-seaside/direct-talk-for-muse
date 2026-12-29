@@ -22,6 +22,8 @@ interface VoiceAudioEngine {
     fun endCue()
     fun receive(pcm: ByteArray)
     fun flush()
+    /** Reversible remote playback gain; must preserve queued audio and capture gating. */
+    fun duckPlayback(value: Boolean)
     fun muted(value: Boolean)
     fun localGated(): Boolean
     fun rms(): Double
@@ -93,9 +95,8 @@ internal class VoiceUplink {
         if (!ready) { preReadyDrops++; return false }
         if (held || stopped) { holdDrops++; return false }
         if (!muted && gated) { gateDrops++; return false }
-        // 16 frames (640ms) so a sustained barge-in pre-roll (v0.31, about
-        // 10 frames) fits without dropping the speech head.
-        if (frames.size == 16) { frames.removeFirst(); overflowDrops++ }
+        // v0.44: onset plus the 500ms confirmation fits with tolerated valleys.
+        if (frames.size == 32) { frames.removeFirst(); overflowDrops++ }
         frames.addLast(Frame(if (muted) ByteArray(1920) else pcm.copyOf(), epoch, muted))
         return true
     }
@@ -176,10 +177,13 @@ class VoiceCallDriver internal constructor(
     private var connectStep = 1
     private var lastTransition: List<Any>? = null
     private val barge = BargeInDetector()
+    private val bargeConfirmation = BargeInConfirmation()
     private val bargeFrames = ArrayDeque<ByteArray>()
     private val bargeTimes = ArrayDeque<Long>()
     private var bargeRoute: Boolean? = null
     private var bargeFire = 0L
+    private var bargeCandidates = 0L
+    private var bargeRestores = 0L
     private var bargePreroll = 0L
     private var echoMaxRms = 0.0
     private var echoMaxPlayRms = 0.0
@@ -206,42 +210,76 @@ class VoiceCallDriver internal constructor(
     /** CallAudio releases playbackLock before entering here. Lock order is driver -> playbackLock. */
     @Synchronized private fun capture(pcm: ByteArray, gated: Boolean) {
         // F3: the firing frame first takes the normal gateDrop path, never an ordinary append.
-        if (uplink.capture(pcm, gated)) wake.trySend(Unit)
+        // Candidate PCM stays private until confirmation, including when playback
+        // naturally drains and the hardware gate opens during the window.
+        if (!bargeConfirmation.active && uplink.capture(pcm, gated)) wake.trySend(Unit)
         val now = clock()
         val mic = engine.rms()
         val play = engine.playbackRms()
         val bt = engine.bluetoothRoute()
-        if (bargeRoute != bt) { barge.reset(); bargeFrames.clear(); bargeRoute = bt }
+        if (bargeRoute != bt) { restoreBarge(); barge.reset(); bargeFrames.clear(); bargeRoute = bt }
         val playing = engine.audible() || engine.queuedMs() > 0
         if (gated && playing && !uplink.muted && mic > echoMaxRms) {
             echoMaxRms = mic; echoMaxPlayRms = play
         }
-        val eligible = audioReady && uplink.ready && !ending.get() && !closing.get() &&
+        val captureEligible = audioReady && uplink.ready && !ending.get() && !closing.get() &&
             !stopRequested && !remoteEnded && !audioFailed && !uplink.muted && !uplink.held &&
-            !speaking && gated && playing && pcm.size == 1920
-        val decision = barge.frame(mic, play, bt, eligible, now)
-        if (eligible) {
-            bargePeakPermille = maxOf(bargePeakPermille, (mic * 1000 / decision.threshold).toLong())
-            bargeMaxStreak = maxOf(bargeMaxStreak, decision.streak)
-        }
-        if (decision.streak == 0) bargeFrames.clear() else {
-            if (decision.streak == 1) bargeFrames.clear()
-            bargeFrames.addLast(pcm.copyOf())
-        }
-        if (decision.fire) {
-            val preroll = bargeFrames.toList()
-            interrupt()
-            for (frame in preroll) if (uplink.capture(frame, false)) { bargePreroll++; wake.trySend(Unit) }
-            renewActivity(Activity.BARGE, now)
-            bargeFire++
-            event("Voice barge: fire=$bargeFire micRms=${mic.toLong()} playRms=${play.toLong()} thr=${decision.threshold.toLong()} bt=${if (bt) 1 else 0}")
-            while (bargeTimes.isNotEmpty() && now - bargeTimes.first() > 60_000) bargeTimes.removeFirst()
-            if (bargeTimes.size == 5) bargeTimes.removeFirst()
-            bargeTimes.addLast(now)
-            if (bargeTimes.size >= 5) event("Voice barge: burst=1")
+            !speaking && pcm.size == 1920
+        val eligible = captureEligible && gated && playing
+        // The detector's refractory applies to new candidates, not confirmation.
+        if (bargeConfirmation.active) {
+            val threshold = maxOf(if (bt) 500.0 else 600.0, play * if (bt) 0.35 else 0.45)
+            when (bargeConfirmation.frame(mic, threshold, captureEligible && bargeFrames.size < 32, now)) {
+                BargeInConfirmation.Verdict.RESTORE -> restoreBarge()
+                BargeInConfirmation.Verdict.PENDING -> bargeFrames.addLast(pcm.copyOf())
+                BargeInConfirmation.Verdict.CONFIRM -> {
+                    bargeFrames.addLast(pcm.copyOf())
+                    confirmBarge(mic, play, threshold, bt, now)
+                }
+            }
+        } else {
+            val decision = barge.frame(mic, play, bt, eligible, now)
+            if (eligible) {
+                bargePeakPermille = maxOf(bargePeakPermille, (mic * 1000 / decision.threshold).toLong())
+                bargeMaxStreak = maxOf(bargeMaxStreak, decision.streak)
+            }
+            if (decision.streak == 0) bargeFrames.clear() else {
+                bargeFrames.addLast(pcm.copyOf())
+            }
+            if (decision.fire) {
+                bargeConfirmation.start(now, decision.threshold)
+                bargeCandidates++
+                if (!setPlaybackDuck(true)) restoreBarge()
+                event("Voice barge: candidate=$bargeCandidates")
+            }
         }
         micActivity(idleDetector.frame(mic, bt, idleEligible(gated) && pcm.size == 1920, now), now)
         publishTransition()
+    }
+    @Synchronized private fun restoreBarge() {
+        if (!bargeConfirmation.active) return
+        bargeConfirmation.reset(); bargeFrames.clear(); bargeRestores++
+        setPlaybackDuck(false)
+        event("Voice barge: restore=$bargeRestores")
+    }
+    private fun setPlaybackDuck(value: Boolean): Boolean = try {
+        engine.duckPlayback(value); true
+    } catch (_: Exception) {
+        // Gain failures must never prevent the ending/close workers from running.
+        audioFailed = true; fail(VoiceFailure.AUDIO_INIT); wake.trySend(Unit); false
+    }
+    private fun confirmBarge(mic: Double, play: Double, threshold: Double, bt: Boolean, now: Long) {
+        val preroll = bargeFrames.toList()
+        // interrupt keeps v0.43's input-generation reservation for late created events.
+        interrupt()
+        for (frame in preroll) if (uplink.capture(frame, false)) { bargePreroll++; wake.trySend(Unit) }
+        renewActivity(Activity.BARGE, now)
+        bargeFire++
+        event("Voice barge: fire=$bargeFire micRms=${mic.toLong()} playRms=${play.toLong()} thr=${threshold.toLong()} bt=${if (bt) 1 else 0}")
+        while (bargeTimes.isNotEmpty() && now - bargeTimes.first() > 60_000) bargeTimes.removeFirst()
+        if (bargeTimes.size == 5) bargeTimes.removeFirst()
+        bargeTimes.addLast(now)
+        if (bargeTimes.size >= 5) event("Voice barge: burst=1")
     }
     internal suspend fun prepared(protocol: VoiceProtocol) {
         // Readiness owns the idle clock even if a HAL call has not returned.
@@ -272,7 +310,7 @@ class VoiceCallDriver internal constructor(
     }
     fun setMuted(value: Boolean) {
         synchronized(this) {
-            if (uplink.muted != value) { idleDetector.reset() }
+            if (uplink.muted != value) { idleDetector.reset(); restoreBarge(); barge.reset(); bargeFrames.clear() }
             uplink.mute(value)
         }
         try { engine.muted(value) } catch (_: Exception) { fail(VoiceFailure.AUDIO_INIT) }
@@ -282,21 +320,26 @@ class VoiceCallDriver internal constructor(
     fun stop() {
         stopRequested = true; uplink.stop()
         publishTransition()
-        synchronized(this) { idleDetector.reset(); heldPcm.clear(); heldBytes = 0 }
+        synchronized(this) { restoreBarge(); idleDetector.reset(); heldPcm.clear(); heldBytes = 0 }
         try { engine.flush() } catch (_: Exception) { fail(VoiceFailure.AUDIO_INIT) }
         wake.trySend(Unit)
     }
     fun interrupt() {
         synchronized(this) {
+            // Flush the old response before restoring gain for the next turn.
+            val wasCandidate = bargeConfirmation.active
+            bargeConfirmation.reset()
             barge.reset(clock()); bargeFrames.clear(); speaking = false
             interruptedAt = clock()
             gate.localInterrupt(); applyFlush(); sendCancels()
+            if (wasCandidate) setPlaybackDuck(false)
         }
         wake.trySend(Unit)
     }
     /** Starts in parallel with end-call ACK, never on a service/capture thread. */
     @Synchronized internal fun beginEnding(remoteDrainComplete: Boolean): CompletableDeferred<Unit> {
         if (!ending.compareAndSet(false, true)) return endComplete
+        restoreBarge()
         uplink.stop(); idleDetector.reset()
         publishTransition()
         Thread({
@@ -310,7 +353,8 @@ class VoiceCallDriver internal constructor(
         }, "voice-audio-end").apply { isDaemon = true; start() }
         return endComplete
     }
-    internal fun closeAudio() {
+    @Synchronized internal fun closeAudio() {
+        restoreBarge()
         uplink.stop()
         if (!closing.compareAndSet(false, true)) return
         Thread({
@@ -322,6 +366,7 @@ class VoiceCallDriver internal constructor(
         lastServerSignalAt = clock(); stallLogged = false
         val kind = e.string("type")
         if (kind == "input_audio_buffer.speech_started") {
+            restoreBarge()
             val now = clock()
             micActivity(idleDetector.speechStarted(engine.bluetoothRoute(), idleEligible(), now), now)
         }
@@ -330,7 +375,7 @@ class VoiceCallDriver internal constructor(
             "hatch.voice.session" -> renewActivity(Activity.SESSION)
             "hatch.voice.switch_input_hold" -> {
                 val held = e.boolean("held") ?: false
-                if (held != uplink.held) { idleDetector.reset() }
+                if (held != uplink.held) { idleDetector.reset(); restoreBarge(); barge.reset(); bargeFrames.clear() }
                 uplink.hold(held)
             }
             "response.created" -> renewActivity(Activity.RESPONSE)
@@ -430,6 +475,7 @@ class VoiceCallDriver internal constructor(
         }
     }
     @Synchronized internal fun remoteStop() {
+        restoreBarge()
         remoteEnded = true; uplink.stop(); idleDetector.reset()
         publishTransition()
         remoteSignal.complete(Unit); wake.trySend(Unit)
@@ -476,6 +522,9 @@ class VoiceCallDriver internal constructor(
                 if (remoteEnded) {
                     drain(protocol)
                     return@coroutineScope if (stopRequested) "MANUAL_STOP" else "REMOTE_STOP"
+                }
+                synchronized(this@VoiceCallDriver) {
+                    if (bargeConfirmation.expired(clock()) || audioFailed) restoreBarge()
                 }
                 if (engine.audible()) renewActivity(Activity.PLAYBACK)
                 if (!stallLogged && replyStalled()) {
@@ -542,7 +591,7 @@ class VoiceCallDriver internal constructor(
     @Synchronized fun stats(): String {
         val now = clock()
         observeIdleAge(now)
-        return "sent=$sent content=$contentSent silence=$silenceSent ${uplink.metrics()} downCount=$received downBytes=$receivedBytes fencedDrop=$fencedDrops transcriptCount=$wordsCount readyMs=$readyAt working=${activeTurns.size} audioClosed=${if (audioClosed) 1 else 0} bargeFire=$bargeFire bargePreroll=$bargePreroll echoMaxRms=${echoMaxRms.toLong()} echoMaxPlayRms=${echoMaxPlayRms.toLong()} bargePeakPermille=$bargePeakPermille bargeMaxStreak=$bargeMaxStreak ${engine.diagnostics()} ${idleDetector.metrics()} idleExtend=$idleExtend idlePlayback=$idlePlayback idleSrvSession=$idleSrvSession idleSrvResp=$idleSrvResp idleSrvRespEnd=$idleSrvRespEnd idleSrvTurn=$idleSrvTurn idleSrvSettle=$idleSrvSettle idleLast=${idleLast.label} idleAgeMs=${now - activity} idleMaxAgeMs=$idleMaxAgeMs stall=$stallCount stalled=${if (replyStalled(now)) 1 else 0} route=${if (engine.bluetoothRoute()) "bt" else "body"}"
+        return "sent=$sent content=$contentSent silence=$silenceSent ${uplink.metrics()} downCount=$received downBytes=$receivedBytes fencedDrop=$fencedDrops transcriptCount=$wordsCount readyMs=$readyAt working=${activeTurns.size} audioClosed=${if (audioClosed) 1 else 0} bargeFire=$bargeFire bargeCandidate=$bargeCandidates bargeRestore=$bargeRestores bargePreroll=$bargePreroll echoMaxRms=${echoMaxRms.toLong()} echoMaxPlayRms=${echoMaxPlayRms.toLong()} bargePeakPermille=$bargePeakPermille bargeMaxStreak=$bargeMaxStreak ${engine.diagnostics()} ${idleDetector.metrics()} idleExtend=$idleExtend idlePlayback=$idlePlayback idleSrvSession=$idleSrvSession idleSrvResp=$idleSrvResp idleSrvRespEnd=$idleSrvRespEnd idleSrvTurn=$idleSrvTurn idleSrvSettle=$idleSrvSettle idleLast=${idleLast.label} idleAgeMs=${now - activity} idleMaxAgeMs=$idleMaxAgeMs stall=$stallCount stalled=${if (replyStalled(now)) 1 else 0} route=${if (engine.bluetoothRoute()) "bt" else "body"}"
     }
     @Synchronized internal fun connectingStep(step: Int) { connectStep = step; publishTransition() }
     /** The user spoke, then nothing came back: no server event, no audio,

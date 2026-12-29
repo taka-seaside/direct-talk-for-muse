@@ -98,13 +98,13 @@ fun main() {
         val xml = xml23("res/xml/recognition_service.xml")
         check(xml.tagName == "recognition-service" && !xml.hasAttributeNS(ns23, "settingsActivity"))
     }
-    v23("four version owners agree on 43 and 0.43") {
-        check(manifest.attr23("versionCode") == "43" && manifest.attr23("versionName") == "0.43")
-        check(BuildConfig.VERSION_CODE == 43 && BuildConfig.VERSION_NAME == "0.43")
+    v23("four version owners agree on 44 and 0.44") {
+        check(manifest.attr23("versionCode") == "44" && manifest.attr23("versionName") == "0.44")
+        check(BuildConfig.VERSION_CODE == 44 && BuildConfig.VERSION_NAME == "0.44")
         val build = File("build.sh").readText()
-        check("direct-talk-v0.43.apk" in build && "--version-code 43 --version-name 0.43" in build)
+        check("direct-talk-v0.44.apk" in build && "--version-code 44 --version-name 0.44" in build)
         val verify = File("scripts/verify_apk.py").readText()
-        check("direct-talk-v0.42.apk" in verify && "direct-talk-v0.43.apk" in verify)
+        check("direct-talk-v0.43.apk" in verify && "direct-talk-v0.44.apk" in verify)
     }
     v23("exact fourteen existing permissions and no uses BIND permission") {
         val expected = setOf("INTERNET", "ACCESS_NETWORK_STATE", "POST_NOTIFICATIONS", "FOREGROUND_SERVICE",

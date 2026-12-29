@@ -98,8 +98,8 @@ fun main() {
         expect27("19:11ごろ、続けてPTTを起動した際に本体マイクへフォールバック" in list)
     }
     check27("version owners") {
-        expect27("versionCode=\"43\"" in File("AndroidManifest.xml").readText())
-        expect27("direct-talk-v0.43.apk" in File("build.sh").readText())
+        expect27("versionCode=\"44\"" in File("AndroidManifest.xml").readText())
+        expect27("direct-talk-v0.44.apk" in File("build.sh").readText())
     }
     println("V27Checks: $count27 PASS")
 }

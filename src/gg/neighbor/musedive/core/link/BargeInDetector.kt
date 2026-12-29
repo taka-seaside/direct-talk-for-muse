@@ -52,3 +52,34 @@ internal class BargeInDetector {
         return Decision(fire, threshold, achieved)
     }
 }
+
+/** Reversible second stage. Use the pre-duck threshold so reduced echo cannot
+ * make confirmation easier. One 40ms valley is allowed; silence or a capture
+ * gap rejects the candidate. The driver retains PCM until this verdict. */
+internal class BargeInConfirmation {
+    enum class Verdict { PENDING, CONFIRM, RESTORE }
+    var active = false; private set
+    private var threshold = 0.0
+    private var startedAt = 0L
+    private var lastFrameAt = 0L
+    private var above = 0
+    private var misses = 0
+
+    fun start(now: Long, threshold: Double) {
+        active = true; this.threshold = threshold
+        startedAt = now; lastFrameAt = now; above = 0; misses = 0
+    }
+    fun reset() { active = false }
+    fun expired(now: Long) = active && (now - lastFrameAt > 120 || now - startedAt > 600)
+    fun frame(mic: Double, currentThreshold: Double, eligible: Boolean, now: Long): Verdict {
+        check(active)
+        if (!eligible || expired(now)) return Verdict.RESTORE
+        lastFrameAt = now
+        if (mic > maxOf(threshold, currentThreshold)) { above++; misses = 0 } else misses++
+        if (misses >= 2) return Verdict.RESTORE
+        // 13 additional frames span 520ms. A single consonant valley still
+        // leaves 12 positive frames; no timer alone can confirm speech.
+        return if (mic > maxOf(threshold, currentThreshold) && now - startedAt >= 500 && above >= 12)
+            Verdict.CONFIRM else Verdict.PENDING
+    }
+}

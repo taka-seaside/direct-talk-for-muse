@@ -22,6 +22,7 @@ class AndroidVoiceAudioEngine(context: Context, private val useBluetooth: Boolea
     override fun endCue() = audio.endCue()
     override fun receive(pcm: ByteArray) = audio.receive(pcm)
     override fun flush() = audio.flush()
+    override fun duckPlayback(value: Boolean) = audio.setPlaybackDucked(value)
     override fun muted(value: Boolean) = audio.setMuted(value)
     override fun localGated(): Boolean = audio.localGated()
     override fun rms(): Double = audio.rms().toDouble()

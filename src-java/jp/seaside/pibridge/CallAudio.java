@@ -38,7 +38,7 @@ public final class CallAudio implements AutoCloseable {
     private final AudioCore.AudibleTail audibleTail=new AudioCore.AudibleTail();
     public enum Cue { START, END }
     /** Narrow hardware/clock seams keep this exact playback implementation testable on the JVM. */
-    interface Output { int write(byte[] pcm,int offset,int length);long head();void flush();default int underruns(){return -1;} }
+    interface Output { int write(byte[] pcm,int offset,int length);long head();void flush();default void volume(float gain){}default int underruns(){return -1;} }
     interface Clock { long now();void pause(long ms) throws InterruptedException; }
     private final Clock clock;
     private Output output;
@@ -84,6 +84,11 @@ public final class CallAudio implements AutoCloseable {
         return out;
     }
     public void setMuted(boolean value){muted=value;mic.mute(value);}
+    /** Per-track gain affects already queued speech without discarding PCM or
+     * changing remote activity, capture gating, or the user's stream volume. */
+    public void setPlaybackDucked(boolean value){synchronized(playbackLock){
+        if(output!=null&&!closed)output.volume(value?0.2f:1.0f);
+    }}
     public void startCue(){synchronized(playbackLock){
         if(!live||ending||playbackReady)return;
         if(output!=null&&written==0&&remoteWritten==0){
@@ -182,6 +187,7 @@ public final class CallAudio implements AutoCloseable {
                 public int write(byte[] pcm,int offset,int length){return track.write(pcm,offset,length,AudioTrack.WRITE_NON_BLOCKING);}
                 public long head(){return track.getPlaybackHeadPosition()&0xffffffffL;}
                 public void flush(){track.pause();track.flush();track.play();}
+                public void volume(float gain){if(track.setVolume(gain)!=AudioTrack.SUCCESS)throw new IllegalStateException("AUDIO_VOLUME");}
                 public int underruns(){try{return track.getUnderrunCount();}catch(RuntimeException ignored){return -1;}}
             };
             record.startRecording();if(record.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new AudioCore.Failure("AUDIO_RECORD_START",false);

@@ -65,8 +65,8 @@ fun main() {
         expect28("settings.alpha = if (state.settingsEnabled) 1f else 0.55f" in a)
     }
     check28("version owners") {
-        expect28("versionCode=\"43\"" in File("AndroidManifest.xml").readText())
-        expect28("direct-talk-v0.43.apk" in File("build.sh").readText())
+        expect28("versionCode=\"44\"" in File("AndroidManifest.xml").readText())
+        expect28("direct-talk-v0.44.apk" in File("build.sh").readText())
     }
     println("V28Checks: $count28 PASS")
 }

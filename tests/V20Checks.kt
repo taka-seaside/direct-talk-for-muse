@@ -277,8 +277,8 @@ fun main() = runBlocking {
         check(main.getAttributeNS(ns, "name") == "gg.neighbor.musedive.MainActivity")
         check(main.getAttributeNS(ns, "resizeableActivity") == "true" && !main.hasAttributeNS(ns, "configChanges"))
         check(doc.getElementsByTagName("uses-permission").length == 14)
-        check(doc.documentElement.getAttributeNS(ns, "versionCode") == "43")
-        check(doc.documentElement.getAttributeNS(ns, "versionName") == "0.43")
+        check(doc.documentElement.getAttributeNS(ns, "versionCode") == "44")
+        check(doc.documentElement.getAttributeNS(ns, "versionName") == "0.44")
     }
     val manifestDoc = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
         .newDocumentBuilder().parse(File("AndroidManifest.xml"))

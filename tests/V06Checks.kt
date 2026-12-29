@@ -31,6 +31,9 @@ internal class V6Engine : VoiceAudioEngine {
     @Volatile var queued = 0L
     @Volatile var closes = 0
     @Volatile var flushes = 0
+    @Volatile var ducked = false
+    @Volatile var duckFailure = false
+    val duckChanges = CopyOnWriteArrayList<Boolean>()
     @Volatile var beeps = 0
     @Volatile var endCues = 0
     @Volatile var endFailure = false
@@ -56,6 +59,10 @@ internal class V6Engine : VoiceAudioEngine {
     }
     override fun receive(pcm: ByteArray) { inputs.add(pcm.copyOf()) }
     override fun flush() { order.add("flush"); flushes++; queued = 0; localGate = false; audibleOutput = false }
+    override fun duckPlayback(value: Boolean) {
+        if (duckFailure) throw IllegalStateException("synthetic gain failure")
+        ducked = value; duckChanges.add(value)
+    }
     override fun muted(value: Boolean) { }
     override fun localGated() = localGate
     override fun rms() = rawRms
@@ -184,13 +191,13 @@ internal suspend fun CoroutineScope.virtualCall(
 }
 
 internal suspend fun v06Checks() {
-    test("v06 capture copies frames, queue eight drops oldest without blocking capture") {
+    test("v06 capture copies frames, bounded queue drops oldest without blocking capture") {
         val queue = VoiceUplink(); queue.ready()
         val pcm = ByteArray(1920) { 7 }
         check(queue.capture(pcm, false)); pcm.fill(0)
         check(queue.poll()!!.pcm.all { it == 7.toByte() })
-        repeat(20) { index -> queue.capture(ByteArray(1920) { index.toByte() }, false) }
-        check(queue.count() == 16 && queue.overflowDrops == 4L)
+        repeat(36) { index -> queue.capture(ByteArray(1920) { index.toByte() }, false) }
+        check(queue.count() == 32 && queue.overflowDrops == 4L)
         check(queue.poll()!!.pcm[0] == 4.toByte())
     }
     test("v06 compound readiness hold mute local gate priority and epoch invalidation") {

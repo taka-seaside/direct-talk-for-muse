@@ -44,10 +44,10 @@ fun main() {
     }
     check38("manifest version 39, 14 permissions, voice-command query") {
         val m = File("AndroidManifest.xml").readText()
-        expect38("versionCode=\"43\"" in m && "versionName=\"0.43\"" in m)
+        expect38("versionCode=\"44\"" in m && "versionName=\"0.44\"" in m)
         expect38(m.split("uses-permission").size - 1 == 14)
         expect38("<queries>" in m && "android.intent.action.VOICE_COMMAND" in m)
-        expect38("direct-talk-v0.43.apk" in File("build.sh").readText())
+        expect38("direct-talk-v0.44.apk" in File("build.sh").readText())
     }
     println("V38 checks: $count38")
 }

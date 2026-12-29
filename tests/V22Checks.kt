@@ -28,7 +28,7 @@ fun main() {
     v22("separate application identity label icon and version") {
         check(root.getAttribute("package") == "jp.seaside.directtalk")
         check(!root.hasAttributeNS(ns, "sharedUserId"))
-        check(root.getAttributeNS(ns, "versionCode") == "43" && root.getAttributeNS(ns, "versionName") == "0.43")
+        check(root.getAttributeNS(ns, "versionCode") == "44" && root.getAttributeNS(ns, "versionName") == "0.44")
         check(app.getAttributeNS(ns, "label") == "Direct Talk for Muse")
         check(app.getAttributeNS(ns, "icon") == "@mipmap/ic_launcher")
     }
@@ -60,7 +60,7 @@ fun main() {
     }
     v22("runtime BuildConfig matches application identity and version") {
         check(BuildConfig.APPLICATION_ID == "jp.seaside.directtalk")
-        check(BuildConfig.VERSION_CODE == 43 && BuildConfig.VERSION_NAME == "0.43")
+        check(BuildConfig.VERSION_CODE == 44 && BuildConfig.VERSION_NAME == "0.44")
     }
     v22("API26 adaptive launcher light background handset and waveform") {
         val sdk = manifest.getElementsByTagName("uses-sdk").item(0) as org.w3c.dom.Element

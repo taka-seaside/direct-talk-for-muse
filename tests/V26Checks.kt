@@ -16,8 +16,8 @@ fun main() {
     check26("quiet borders are visible") { expect26("#330A2A5E" in tokens && "#D8A0A6" in tokens) }
     check26("secondary text is darker") { expect26("#596273" in tokens) }
     check26("version owners") {
-        expect26("versionCode=\"43\"" in File("AndroidManifest.xml").readText())
-        expect26("direct-talk-v0.43.apk" in File("build.sh").readText())
+        expect26("versionCode=\"44\"" in File("AndroidManifest.xml").readText())
+        expect26("direct-talk-v0.44.apk" in File("build.sh").readText())
     }
     println("V26Checks: $count26 PASS")
 }

@@ -7,7 +7,7 @@ import subprocess
 import xml.etree.ElementTree as ET
 root = pathlib.Path(__file__).resolve().parents[1]
 out = root/'out'
-apk = root/'direct-talk-v0.43.apk'
+apk = root/'direct-talk-v0.44.apk'
 # Check the four version owners together; badging alone misses stale runtime metadata.
 source_manifest = ET.parse(root/'AndroidManifest.xml').getroot()
 android = '{http://schemas.android.com/apk/res/android}'
@@ -16,17 +16,17 @@ assert source_manifest.get(android+'sharedUserId') is None
 application = source_manifest.find('application')
 assert application.get(android+'label') == 'Direct Talk for Muse'
 assert application.get(android+'icon') == '@mipmap/ic_launcher'
-assert source_manifest.get(android+'versionCode') == '43'
-assert source_manifest.get(android+'versionName') == '0.43'
+assert source_manifest.get(android+'versionCode') == '44'
+assert source_manifest.get(android+'versionName') == '0.44'
 config = (root/'src/gg/neighbor/musedive/BuildConfig.kt').read_text()
 assert re.search(r'const val APPLICATION_ID\s*=\s*"jp\.seaside\.directtalk"', config)
-assert re.search(r'const val VERSION_CODE\s*=\s*43\b', config)
-assert re.search(r'const val VERSION_NAME\s*=\s*"0\.43"', config)
+assert re.search(r'const val VERSION_CODE\s*=\s*44\b', config)
+assert re.search(r'const val VERSION_NAME\s*=\s*"0\.44"', config)
 build = (root/'build.sh').read_text()
-assert 'direct-talk-v0.43.apk' in build
-assert '--version-code 43 --version-name 0.43' in build
+assert 'direct-talk-v0.44.apk' in build
+assert '--version-code 44 --version-name 0.44' in build
 badging = (out/'badging.txt').read_text()
-assert "package: name='jp.seaside.directtalk' versionCode='43' versionName='0.43'" in badging
+assert "package: name='jp.seaside.directtalk' versionCode='44' versionName='0.44'" in badging
 assert "application-label:'Direct Talk for Muse'" in badging
 assert re.search(r"application-icon-\d+:'res/mipmap-anydpi-v26/ic_launcher.xml'", badging)
 assert "minSdkVersion:'26'" in badging and "targetSdkVersion:'35'" in badging
@@ -161,8 +161,8 @@ def verify_components(document, compiled=False, resource_ids=None):
 
 verify_components(source_manifest)
 compiled_manifest = xmltree(manifest)
-assert compiled_manifest.get(android+'versionCode') == '43'
-assert compiled_manifest.get(android+'versionName') == '0.43'
+assert compiled_manifest.get(android+'versionCode') == '44'
+assert compiled_manifest.get(android+'versionName') == '0.44'
 resources = subprocess.check_output([str(bt/'aapt2'), 'dump', 'resources', str(apk)], text=True)
 resource_ids = {}
 for name in ['voice_interaction', 'recognition_service']:
@@ -186,7 +186,7 @@ for name in ['voice_interaction', 'recognition_service']:
 for cls in ['AssistActivity', 'DirectVoiceInteractionService', 'DirectVoiceSessionService', 'DirectVoiceSession', 'DirectRecognitionService']:
     assert 'Lgg/neighbor/musedive/'+cls+';' in classes, cls
 certificates = []
-for version, signed_apk in [('0.42', root/'direct-talk-v0.42.apk'), ('0.43', apk)]:
+for version, signed_apk in [('0.43', root/'direct-talk-v0.43.apk'), ('0.44', apk)]:
     signed = subprocess.check_output([str(bt/'apksigner'), 'verify', '--verbose', '--print-certs',
         str(signed_apk)], text=True)
     (out/f'signature-v{version}.txt').write_text(signed)
@@ -194,8 +194,8 @@ for version, signed_apk in [('0.42', root/'direct-talk-v0.42.apk'), ('0.43', apk
     assert 'Verified using v3 scheme (APK Signature Scheme v3): true' in signed
     assert 'Number of signers: 1' in signed
     certificates.append(re.search(r'Signer #1 certificate SHA-256 digest: ([0-9a-f]+)', signed).group(1))
-assert certificates[0] == certificates[1], 'v0.42/v0.43 certificate mismatch'
-(out/'v43-certificate-comparison.txt').write_text('PASS: v0.42 and v0.43 v2/v3 single signer certificates match: '+certificates[0]+'\n')
+assert certificates[0] == certificates[1], 'v0.43/v0.44 certificate mismatch'
+(out/'v44-certificate-comparison.txt').write_text('PASS: v0.43 and v0.44 v2/v3 single signer certificates match: '+certificates[0]+'\n')
 with zipfile.ZipFile(apk) as z, zipfile.ZipFile(out/'base.apk') as base:
     names = z.namelist()
     for icon in ['res/mipmap-anydpi-v26/ic_launcher.xml',
@@ -217,6 +217,6 @@ with zipfile.ZipFile(apk) as z, zipfile.ZipFile(out/'base.apk') as base:
     assert not any(n.startswith('META-INF/versions/') for n in names)
     # APK's own v1 signature is allowed; original dependency signatures must be absent.
     assert not any(re.match(r'META-INF/(?:BC|BCKEY)', n, re.I) for n in names)
-result = f'PASS: four-source version consistency, package/version/SDK, application label/adaptive icon, no sharedUserId, exact 14 permissions, legacy maxSdk, main/UI/assistant classes, source and compiled exported whitelist (activity2/service3; private MuseLinkService/NotificationControlReceiver), FQCN/bind permissions/assist filters/metadata/NoDisplay, voice XML, singleTop, excluded classes, FGS types/property, audio isolation, no call thinking cue code/assets, v0.42/v0.43 matching v2/v3 certificate, resources.arsc STORE, dependency resources, notices, two unchanged PCM cues (60000/60000 bytes), all {len(dexes)} dex files. APK: {apk.stat().st_size:,} bytes.'
+result = f'PASS: four-source version consistency, package/version/SDK, application label/adaptive icon, no sharedUserId, exact 14 permissions, legacy maxSdk, main/UI/assistant classes, source and compiled exported whitelist (activity2/service3; private MuseLinkService/NotificationControlReceiver), FQCN/bind permissions/assist filters/metadata/NoDisplay, voice XML, singleTop, excluded classes, FGS types/property, audio isolation, no call thinking cue code/assets, v0.43/v0.44 matching v2/v3 certificate, resources.arsc STORE, dependency resources, notices, two unchanged PCM cues (60000/60000 bytes), all {len(dexes)} dex files. APK: {apk.stat().st_size:,} bytes.'
 print(result)
 (out/'verification.txt').write_text(result+'\n')
