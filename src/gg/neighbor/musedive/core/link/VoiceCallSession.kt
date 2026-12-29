@@ -732,6 +732,6 @@ class VoiceCallDriver internal constructor(
         internal const val MAX_PLAYBACK_BYTES = 24000 * 2 * 5
         internal const val STALL_MS = 10_000L
         // Bounded interoperability guard, not a negotiated provider VAD setting.
-        internal const val BARGE_QUIET_FRAMES = 15
+        internal const val BARGE_QUIET_FRAMES = 25
     }
 }
