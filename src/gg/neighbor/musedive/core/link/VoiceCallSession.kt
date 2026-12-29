@@ -380,7 +380,7 @@ class VoiceCallDriver internal constructor(
         }, "voice-audio-close").apply { isDaemon = true; start() }
     }
     @Synchronized internal fun onEvent(e: JsonObject) {
-        lastServerSignalAt = clock(); stallLogged = false
+        lastServerSignalAt = clock()
         val kind = e.string("type")
         if (kind == "input_audio_buffer.speech_started") {
             restoreBarge()
@@ -424,7 +424,7 @@ class VoiceCallDriver internal constructor(
         wake.trySend(Unit)
     }
     @Synchronized internal fun audio(e: JsonObject, pcm: ByteArray) {
-        lastServerSignalAt = clock(); stallLogged = false
+        lastServerSignalAt = clock()
         if (remoteEnded || ending.get() || pcm.isEmpty()) return
         received++; receivedBytes += pcm.size
         // SDK zero keepalives before the first real/held reply neither activate
