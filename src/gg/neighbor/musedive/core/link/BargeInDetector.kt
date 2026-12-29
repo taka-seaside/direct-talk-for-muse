@@ -79,7 +79,7 @@ internal class BargeInConfirmation {
         if (misses >= 4 && now - startedAt >= 500) return Verdict.RESTORE
         // 13 additional frames span 520ms. A single consonant valley still
         // leaves 12 positive frames; no timer alone can confirm speech.
-        return if (mic > maxOf(threshold, currentThreshold) && now - startedAt >= 600 && above >= 9)
+        return if (mic > maxOf(threshold, currentThreshold) && now - startedAt >= 480 && above >= 8)
             Verdict.CONFIRM else Verdict.PENDING
     }
 }
