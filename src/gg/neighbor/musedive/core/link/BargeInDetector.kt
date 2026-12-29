@@ -28,7 +28,7 @@ internal class BargeInDetector {
     }
 
     fun frame(micRms: Double, playbackRms: Double, bluetooth: Boolean, eligible: Boolean, now: Long): Decision {
-        val threshold = maxOf(if (bluetooth) 500.0 else 600.0, playbackRms * if (bluetooth) 0.35 else 0.45)
+        val threshold = maxOf(if (bluetooth) 350.0 else 450.0, playbackRms * if (bluetooth) 0.25 else 0.35)
         if (!eligible || now < refractoryUntil) {
             streak = 0
             misses = 0
@@ -76,7 +76,7 @@ internal class BargeInConfirmation {
         if (!eligible || expired(now)) return Verdict.RESTORE
         lastFrameAt = now
         if (mic > maxOf(threshold, currentThreshold)) { above++; misses = 0 } else misses++
-        if (misses >= 4) return Verdict.RESTORE
+        if (misses >= 4 && now - startedAt >= 500) return Verdict.RESTORE
         // 13 additional frames span 520ms. A single consonant valley still
         // leaves 12 positive frames; no timer alone can confirm speech.
         return if (mic > maxOf(threshold, currentThreshold) && now - startedAt >= 500 && above >= 7)

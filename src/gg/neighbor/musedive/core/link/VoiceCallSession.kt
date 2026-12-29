@@ -228,7 +228,7 @@ class VoiceCallDriver internal constructor(
         val eligible = captureEligible && gated && playing
         // The detector's refractory applies to new candidates, not confirmation.
         if (bargeConfirmation.active) {
-            val threshold = maxOf(if (bt) 500.0 else 600.0, play * if (bt) 0.35 else 0.45)
+            val threshold = maxOf(if (bt) 350.0 else 450.0, play * if (bt) 0.25 else 0.35)
             when (bargeConfirmation.frame(mic, threshold, captureEligible && bargeFrames.size < 32, now)) {
                 BargeInConfirmation.Verdict.RESTORE -> restoreBarge()
                 BargeInConfirmation.Verdict.PENDING -> bargeFrames.addLast(pcm.copyOf())
