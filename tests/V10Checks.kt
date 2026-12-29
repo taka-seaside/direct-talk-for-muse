@@ -278,7 +278,7 @@ internal suspend fun v10Checks() {
     test("v10 initial stats and voice barge retain fixed activity reasons") {
         val h = IdleDriver(); check(h.last() == "init")
         h.ready(); h.engine.localGate = true; h.engine.audibleOutput = true; h.engine.queued = 40
-        repeat(21) { h.now = 1000 + it * 40L; h.frame(2000.0) }
+        repeat(18) { h.now = 1000 + it * 40L; h.frame(2000.0) }
         check(h.last() == "barge" && h.value("bargeFire") == 1L && h.value("idleMicVoice") == 0L)
         check(h.value("idleAgeMs") == 0L && h.value("micMaxSilence") == 0L)
         h.driver.closeAudio()

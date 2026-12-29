@@ -151,6 +151,9 @@ class VoiceCallDriver internal constructor(
     private val activeTurns = linkedMapOf<String, String>()
     private val settledTurns = linkedMapOf<String, String>()
     private val cancels = Channel<String>(ReplyGate.MAX_IDS)
+    private var queuedCancels = 0L
+    private var sentCancels = 0L
+    private var awaitingBargeCancel = false
     private var interruptedAt: Long? = null
     private val idleDetector = IdleActivityDetector()
     private enum class Activity(val label: String) {
@@ -283,8 +286,9 @@ class VoiceCallDriver internal constructor(
     }
     private fun confirmBarge(mic: Double, play: Double, threshold: Double, bt: Boolean, now: Long) {
         val preroll = bargeFrames.toList()
-        // interrupt keeps v0.43's input-generation reservation for late created events.
+        // The sender completes the old generation's cancel before releasing this PCM.
         interrupt()
+        awaitingBargeCancel = gate.awaitingCancel
         for (frame in preroll) if (uplink.capture(frame, false)) { bargePreroll++; wake.trySend(Unit) }
         renewActivity(Activity.BARGE, now)
         bargeFire++
@@ -408,6 +412,7 @@ class VoiceCallDriver internal constructor(
         }
         val wasHolding = gate.holding
         gate.event(e)
+        if (!gate.awaitingCancel) awaitingBargeCancel = false
         sendCancels()
         if (gate.confirmed) interruptedAt = null
         applyFlush()
@@ -460,7 +465,10 @@ class VoiceCallDriver internal constructor(
     private fun sendCancels() {
         while (true) {
             val response = gate.takeCancel() ?: break
-            if (!remoteEnded && cancels.trySend(response).isFailure) throw VoiceProtocolException(VoiceFailure.INVALID_EVENT)
+            if (!remoteEnded) {
+                if (cancels.trySend(response).isFailure) throw VoiceProtocolException(VoiceFailure.INVALID_EVENT)
+                queuedCancels++
+            }
         }
     }
     private fun trackTurn(e: JsonObject) {
@@ -496,13 +504,36 @@ class VoiceCallDriver internal constructor(
     internal suspend fun run(session: GadgetSession, sid: Long, protocol: VoiceProtocol, overallDeadlineMs: Long = Long.MAX_VALUE): String = coroutineScope {
         if (preparationIdle) return@coroutineScope "IDLE_TIMEOUT"
         val sending = launch {
+            var pending: VoiceUplink.Frame? = null
             while (isActive && !stopRequested && !remoteEnded) {
-                val frame = uplink.poll()
+                // One wire owner: cancellation must precede the new utterance, even
+                // when its identity arrives after confirmation. Two independent
+                // senders allowed all pre-roll to overtake response.cancel.
+                val response = cancels.tryReceive().getOrNull()
+                if (response != null) {
+                    withTimeoutOrNull(1000) {
+                        try { session.sendStreamBody(sid, (MuseJson.sorted(buildJsonObject {
+                            put("type", "response.cancel"); put("response_id", response)
+                        }) + "\n").encodeToByteArray()) }
+                        catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { event("Voice cancel: failed=1") }
+                    }
+                    synchronized(this@VoiceCallDriver) { sentCancels++ }
+                    continue
+                }
+                if (synchronized(this@VoiceCallDriver) { awaitingBargeCancel }) {
+                    wake.receive(); continue
+                }
+                val frame = pending ?: uplink.poll()
                 if (frame == null) { wake.receive(); continue }
+                pending = frame
                 val pcm = frame.pcm
                 try {
                     if (session.sendStreamBodyGenerated(sid, canSend = {
-                            uplink.current(frame, engine.localGated()) && protocol.maySend()
+                            synchronized(this@VoiceCallDriver) {
+                                queuedCancels == sentCancels && !awaitingBargeCancel &&
+                                    uplink.current(frame, engine.localGated()) && protocol.maySend()
+                            }
                         }, data = {
                             (MuseJson.sorted(buildJsonObject {
                                 put("type", "input_audio_buffer.append")
@@ -514,18 +545,12 @@ class VoiceCallDriver internal constructor(
                             sent++; if (frame.silent) silenceSent++ else contentSent++
                         }
                         protocol.sentFrame()
+                        pending = null
+                    } else if (!uplink.current(frame, engine.localGated()) || !protocol.maySend()) {
+                        pending = null
                     }
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) { protocol.fail(VoiceFailure.SEND_FAILED); wake.trySend(Unit); return@launch }
-            }
-        }
-        val cancelling = launch {
-            for (response in cancels) {
-                withTimeoutOrNull(1000) {
-                    try { session.sendStreamBody(sid, (MuseJson.sorted(buildJsonObject {
-                        put("type", "response.cancel"); put("response_id", response)
-                    }) + "\n").encodeToByteArray()) } catch (_: Exception) { event("Voice cancel: failed=1") }
-                }
             }
         }
         try {
@@ -554,7 +579,7 @@ class VoiceCallDriver internal constructor(
                 delay(20)
             }
             @Suppress("UNREACHABLE_CODE") "COMPLETE"
-        } finally { uplink.stop(); sending.cancel(); cancelling.cancel() }
+        } finally { uplink.stop(); sending.cancel() }
     }
     private suspend fun drain(protocol: VoiceProtocol) {
         val start = clock()
@@ -636,7 +661,7 @@ class VoiceCallDriver internal constructor(
     @Synchronized private fun publishTransition() {
         val s = snapshot()
         val key = listOf(s.phase, s.connectStep, s.muted, s.routeBluetooth, s.audioReady, s.replyStalled)
-        if (lastTransition != key) { lastTransition = key; onSnapshot(s) }
+        if (lastTransition != key) { lastTransition = key; event("Voice state: phase=${s.phase} stalled=${if (s.replyStalled) 1 else 0}"); onSnapshot(s) }
     }
     @Synchronized fun extendIdle(): Boolean {
         val before = snapshot()

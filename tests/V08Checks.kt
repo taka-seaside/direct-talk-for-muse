@@ -25,7 +25,7 @@ private class BargeDriver {
         engine.rawRms = level; engine.capture(pcm, gated)
         if (advance) now += 40
     }
-    fun speech(level: Double = 2000.0) { repeat(21) { frame(level) } } // Six onset frames plus 600ms confirmation.
+    fun speech(level: Double = 2000.0) { repeat(18) { frame(level) } } // Six onset frames plus 480ms confirmation.
     fun count(label: String): Long = driver.stats().split(' ').first { it.startsWith("$label=") }.substringAfter('=').toLong()
 }
 
@@ -94,13 +94,13 @@ internal suspend fun v08Checks() {
     test("v08 driver confirmed speech flushes and preroll copies preserve order without duplicates") {
         val h = BargeDriver(); h.ready(); h.playing()
         val reused = ByteArray(1920)
-        for (value in 1..21) {
+        for (value in 1..18) {
             reused.fill(value.toByte()); h.frame(pcm = reused); reused.fill(99)
-            if (value < 21) check(h.driver.uplink.count() == 0 && h.engine.flushes == 0)
+            if (value < 18) check(h.driver.uplink.count() == 0 && h.engine.flushes == 0)
         }
-        check(h.engine.flushes == 1 && h.count("bargeFire") == 1L && h.count("bargePreroll") == 21L)
+        check(h.engine.flushes == 1 && h.count("bargeFire") == 1L && h.count("bargePreroll") == 18L)
         check(h.count("gateDrop") == 6L && h.count("bargeMaxStreak") == 6L)
-        repeat(21) { i ->
+        repeat(18) { i ->
             val frame = h.driver.uplink.poll()!!
             check(frame.pcm.all { it == (i + 1).toByte() })
             check(h.driver.uplink.current(frame, h.engine.localGated()))
@@ -110,9 +110,9 @@ internal suspend fun v08Checks() {
     test("v08 driver low frame clears old preroll") {
         val h = BargeDriver(); h.ready(); h.playing()
         repeat(2) { h.frame(pcm = ByteArray(1920) { 99 }) }; h.frame(100.0); h.frame(100.0)
-        for (i in 1..21) h.frame(pcm = ByteArray(1920) { i.toByte() })
-        repeat(21) { check(h.driver.uplink.poll()!!.pcm[0] == (it + 1).toByte()) }
-        check(h.driver.uplink.count() == 0 && h.count("bargePreroll") == 21L)
+        for (i in 1..18) h.frame(pcm = ByteArray(1920) { i.toByte() })
+        repeat(18) { check(h.driver.uplink.poll()!!.pcm[0] == (it + 1).toByte()) }
+        check(h.driver.uplink.count() == 0 && h.count("bargePreroll") == 18L)
     }
     for (source in listOf("audible", "queued")) {
         test("v08 $source alone enables remote playback detection") {
@@ -121,7 +121,7 @@ internal suspend fun v08Checks() {
             h.speech(); check(h.count("bargeFire") == 1L)
         }
     }
-    test("v08 fake peer receives one cancel and twenty-one exact preroll appends") {
+    test("v08 fake peer receives one cancel and eighteen exact preroll appends") {
         var captureNow = 0L
         val f = V6Fixture(this, monotonic = { captureNow }, scenario = {
             readyAudio(); send(response()); awaitState { received.isEmpty() && "readyMs=" in call.stats() }
@@ -129,17 +129,17 @@ internal suspend fun v08Checks() {
             send(v6audio()); awaitState { engine.inputs.size == 1 }
             engine.localGate = true; engine.audibleOutput = true; engine.rawRms = 2000.0
             val reused = ByteArray(1920)
-            for (i in 1..21) { reused.fill(i.toByte()); engine.capture(reused, true); reused.fill(99); captureNow += 40 }
-            awaitState { received.size >= 22 }
+            for (i in 1..18) { reused.fill(i.toByte()); engine.capture(reused, true); reused.fill(99); captureNow += 40 }
+            awaitState { received.size >= 19 }
             check(received.count { it.string("type") == "response.cancel" } == 1)
             val frames = received.filter { it.string("type") == "input_audio_buffer.append" }
-            check(frames.size == 21)
+            check(frames.size == 18)
             frames.forEachIndexed { i, e -> check(Base64.getDecoder().decode(e.string("audio")).all { it == (i + 1).toByte() }) }
             call.stop()
         })
         check(f.result().endCall)
         check(f.events.any { it == "Voice barge: fire=1 micRms=2000 playRms=0 thr=350 bt=0" })
-        check("bargePreroll=21 " in f.call.stats())
+        check("bargePreroll=18 " in f.call.stats())
     }
     test("v08 openResponse null flushes without cancel and next turn still plays") {
         var captureNow = 0L
@@ -149,8 +149,8 @@ internal suspend fun v08Checks() {
             // The ordered marker ensures response.done has also been consumed.
             send(v6audio()); awaitState { engine.inputs.size == 2 }
             engine.localGate = true; engine.queued = 40; engine.rawRms = 2000.0
-            repeat(21) { engine.capture(ByteArray(1920) { 7 }, true); captureNow += 40 }
-            awaitState { received.size >= 21 }
+            repeat(18) { engine.capture(ByteArray(1920) { 7 }, true); captureNow += 40 }
+            awaitState { received.size >= 18 }
             check(received.all { it.string("type") == "input_audio_buffer.append" } && engine.flushes == 1)
             send(v6audio()); send(v6speech()); send(v6turn())
             send(v6event("input_audio_buffer.speech_stopped")); send(response()); send(v6audio("next-provider"))
@@ -189,7 +189,7 @@ internal suspend fun v08Checks() {
             }
             val before = h.engine.flushes
             if (mode in listOf("speech", "stop")) h.playing()
-            repeat(21) { h.frame(gated = mode != "ungated") }
+            repeat(18) { h.frame(gated = mode != "ungated") }
             check(h.count("bargeFire") == 0L && h.engine.flushes == before)
             h.driver.closeAudio()
         }
@@ -197,8 +197,8 @@ internal suspend fun v08Checks() {
     test("v08 eligibility gap resets streak and preroll") {
         val h = BargeDriver(); h.ready(); h.playing(); repeat(2) { h.frame() }
         h.driver.setMuted(true); h.frame(); h.driver.setMuted(false)
-        repeat(20) { h.frame() }; check(h.count("bargeFire") == 0L)
-        h.frame(); check(h.count("bargeFire") == 1L && h.count("bargePreroll") == 21L)
+        repeat(17) { h.frame() }; check(h.count("bargeFire") == 0L)
+        h.frame(); check(h.count("bargeFire") == 1L && h.count("bargePreroll") == 18L)
     }
     test("v08 manual interrupt clears streak starts refractory and clears speaking") {
         val h = BargeDriver(); h.ready(); h.playing(); repeat(2) { h.frame() }
@@ -206,14 +206,14 @@ internal suspend fun v08Checks() {
         val interruptedAt = h.now
         h.now = interruptedAt + 999; h.frame(advance = false); check(h.count("bargeFire") == 0L)
         check(h.count("bargeCandidate") == 0L)
-        h.now = interruptedAt + 1000; repeat(20) { h.frame() }; check(h.count("bargeFire") == 0L)
+        h.now = interruptedAt + 1000; repeat(17) { h.frame() }; check(h.count("bargeFire") == 0L)
         h.frame(); check(h.count("bargeFire") == 1L)
     }
     test("v08 route switch discards prior streak and PCM without adding refractory") {
         val h = BargeDriver(); h.ready(); h.playing(); repeat(2) { h.frame(pcm = ByteArray(1920) { 99 }) }
-        h.engine.bluetooth = true; repeat(20) { h.frame() }; check(h.count("bargeFire") == 0L)
+        h.engine.bluetooth = true; repeat(17) { h.frame() }; check(h.count("bargeFire") == 0L)
         h.frame(); check(h.count("bargeFire") == 1L)
-        repeat(21) { check(h.driver.uplink.poll()!!.pcm.all { it == 7.toByte() }) }
+        repeat(18) { check(h.driver.uplink.poll()!!.pcm.all { it == 7.toByte() }) }
     }
     test("v08 driver refractory persists across route switch at 999 and ends at 1000") {
         val h = BargeDriver(); h.ready(); h.playing(); h.speech()
@@ -279,13 +279,13 @@ internal suspend fun v08Checks() {
         virtualCall(idleMs = 45_000, bodyMs = defaultBodyMs()) { f, clock, result ->
             clock.advanceBy(44_000)
             f.engine.localGate = true; f.engine.queued = 40; f.engine.rawRms = 2000.0
-            repeat(21) {
+            repeat(18) {
                 f.engine.capture(ByteArray(1920) { 7 }, true)
-                if (it < 20) clock.advanceBy(40)
+                if (it < 17) clock.advanceBy(40)
             }
             clock.advanceBy(0); check("bargeFire=1 " in f.call.stats())
             clock.advanceBy(44_980); check(!result.isCompleted)
-            clock.advanceBy(20); check(result.await().reason == "IDLE_TIMEOUT" && clock.now == 89_800L)
+            clock.advanceBy(20); check(result.await().reason == "IDLE_TIMEOUT" && clock.now == 89_680L)
         }
         virtualCall(idleMs = 45_000, bodyMs = defaultBodyMs()) { f, clock, result ->
             clock.advanceBy(44_000); f.engine.localGate = true; f.engine.queued = 40; f.engine.rawRms = 700.0

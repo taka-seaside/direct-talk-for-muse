@@ -29,6 +29,8 @@ internal class ReplyGate {
     private val cancelledGenerations = mutableSetOf<Long>()
     private val cancelQueue = ArrayDeque<String>()
     private var endedGeneration: Long? = null
+    /** Keep new PCM private until this input's late response can be cancelled. */
+    val awaitingCancel get() = inputGeneration in cancelledGenerations
     /** Reserve only this input's response. A later input must never inherit its cancel. */
     fun localInterrupt() {
         val response = openResponse

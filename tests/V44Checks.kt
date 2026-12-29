@@ -60,23 +60,23 @@ fun main() = runBlocking {
         check(!h.driver.replyStalled(h.now + 20_000))
         h.driver.closeAudio()
     }
-    v44("sustained speech confirms after 600ms with complete copied pre-roll") {
+    v44("sustained speech confirms after 480ms with complete copied pre-roll") {
         val h = Barge44(); h.ready(); h.candidate()
-        repeat(14) { h.frame(value = it + 7) }
+        repeat(11) { h.frame(value = it + 7) }
         check(h.engine.ducked && h.engine.flushes == 0)
-        h.frame(value = 21)
+        h.frame(value = 18)
         check(!h.engine.ducked && h.engine.flushes == 1 && h.stat("bargeFire") == 1L)
-        check(h.driver.uplink.count() == 21 && h.stat("overflowDrop") == 0L)
-        repeat(21) { i -> check(h.driver.uplink.poll()!!.pcm.all { it == (i + 1).toByte() }) }
+        check(h.driver.uplink.count() == 18 && h.stat("overflowDrop") == 0L)
+        repeat(18) { i -> check(h.driver.uplink.poll()!!.pcm.all { it == (i + 1).toByte() }) }
         h.driver.closeAudio()
     }
     v44("single valleys in onset and confirmation retain utterance head") {
         val h = Barge44(); h.ready(); h.playing()
         repeat(7) { h.frame(if (it == 1) 0.0 else 2000.0, it + 1) }
         check(h.engine.ducked)
-        repeat(15) { h.frame(if (it == 5) 0.0 else 2000.0, it + 8) }
-        check(h.stat("bargeFire") == 1L && h.driver.uplink.count() == 22)
-        repeat(22) { i -> check(h.driver.uplink.poll()!!.pcm[0] == (i + 1).toByte()) }
+        repeat(12) { h.frame(if (it == 5) 0.0 else 2000.0, it + 8) }
+        check(h.stat("bargeFire") == 1L && h.driver.uplink.count() == 19)
+        repeat(19) { i -> check(h.driver.uplink.poll()!!.pcm[0] == (i + 1).toByte()) }
         h.driver.closeAudio()
     }
     v44("duck cannot lower the confirmation threshold") {
@@ -112,10 +112,10 @@ fun main() = runBlocking {
     v44("repeated cough candidates restore before subsequent speech confirms") {
         val h = Barge44(); h.ready()
         repeat(2) { h.candidate(); repeat(13) { h.frame(0.0) }; h.now += 1000 }
-        h.candidate(); repeat(15) { h.frame() }
+        h.candidate(); repeat(12) { h.frame() }
         check(h.engine.duckChanges == listOf(true, false, true, false, true, false))
         check(h.stat("bargeCandidate") == 3L && h.stat("bargeRestore") == 2L && h.stat("bargeFire") == 1L)
-        check(h.driver.uplink.count() == 21 && h.engine.flushes == 1)
+        check(h.driver.uplink.count() == 18 && h.engine.flushes == 1)
         h.driver.closeAudio()
     }
     for (mode in listOf("mute", "hold", "route", "manual", "stop", "remote", "ending", "close", "speech", "invalid", "failure")) {
@@ -217,14 +217,15 @@ fun main() = runBlocking {
             }
         }
     }
-    v44("confirmed speech sends one cancel and all 21 exact appends") {
+    v44("confirmed speech sends one cancel and all 18 exact appends") {
         peer44(this) { advance ->
-            play44(); repeat(21) { frame44(advance, value = it + 1) }
-            awaitState { received.size == 22 }
+            play44(); repeat(18) { frame44(advance, value = it + 1) }
+            awaitState { received.size == 19 }
+            check(received.first().string("type") == "response.cancel")
             val cancels = received.filter { it.string("type") == "response.cancel" }
             check(cancels.size == 1 && cancels.single().string("response_id") == "private-provider")
             val appends = received.filter { it.string("type") == "input_audio_buffer.append" }
-            check(appends.size == 21 && !engine.ducked && engine.flushes == 1)
+            check(appends.size == 18 && !engine.ducked && engine.flushes == 1)
             appends.forEachIndexed { i, e -> check(Base64.getDecoder().decode(e.string("audio")).all { it == (i + 1).toByte() }) }
             send(v6audio()); send(v6speech("next")); send(v6turn("next")); send(response44(id = "next-response")); send(v6audio("next-response"))
             awaitState { engine.inputs.size == 2 }
@@ -233,11 +234,14 @@ fun main() = runBlocking {
     }
     v44("confirmed candidate reserves late response without canceling the new turn") {
         peer44(this) { advance ->
-            play44(false); repeat(21) { frame44(advance) }
-            awaitState { received.size == 21 }
-            check(received.none { it.string("type") == "response.cancel" })
+            play44(false); repeat(18) { frame44(advance) }
+            // Ordered downlink marker proves the candidate fired; no PCM may
+            // overtake cancellation while the old identity is still missing.
+            send(v6audio()); awaitState { "downCount=2 " in call.stats() }
+            check(received.isEmpty())
             send(response44()); send(response44())
-            awaitState { received.count { it.string("type") == "response.cancel" } == 1 }
+            awaitState { received.size == 19 }
+            check(received.first().string("type") == "response.cancel")
             send(v6speech("next")); send(v6turn("next")); send(response44(id = "next-response")); send(v6audio("next-response"))
             awaitState { engine.inputs.size == 2 }
             check(received.count { it.string("type") == "response.cancel" } == 1 && !engine.ducked)
@@ -247,9 +251,103 @@ fun main() = runBlocking {
         peer44(this) { advance ->
             play44(); repeat(6) { frame44(advance) }
             send(response44("response.done")); send(v6audio()); awaitState { engine.inputs.size == 2 }
-            repeat(15) { frame44(advance) }
-            awaitState { received.size == 21 }
+            repeat(12) { frame44(advance) }
+            awaitState { received.size == 18 }
             check(received.none { it.string("type") == "response.cancel" } && engine.flushes == 1 && !engine.ducked)
+        }
+    }
+    for (lateIdentity in listOf(false, true)) v44("post-barge utterance starts a new turn after ordered cancel lateIdentity=$lateIdentity") {
+        peer44(this) { advance ->
+            send(v6speech("old-input")); send(v6turn("old-input", "old-message"))
+            send(v6event("input_audio_buffer.speech_stopped"))
+            play44(!lateIdentity)
+            repeat(18) { frame44(advance, value = it + 1) }
+            if (lateIdentity) {
+                send(v6audio()); awaitState { "downCount=2 " in call.stats() }
+                check(received.isEmpty()) { "New speech escaped before the late response could be cancelled" }
+                send(response44())
+            }
+            awaitState { received.size == 19 }
+            // Model a peer that suppresses input arriving before cancellation.
+            val suppressed = received.first().string("type") != "response.cancel"
+            if (suppressed) send(v6event("hatch.voice.input_suppressed") { put("item_id", "new-input") })
+            else {
+                send(v6speech("new-input"))
+                send(v6event("input_audio_buffer.speech_stopped"))
+                send(v6turn("new-input", "new-message"))
+            }
+            check(!suppressed) { "Peer would suppress the post-barge utterance" }
+            val appends = received.drop(1)
+            check(appends.size == 18)
+            appends.forEachIndexed { i, e ->
+                check(e.string("type") == "input_audio_buffer.append")
+                check(Base64.getDecoder().decode(e.string("audio")).all { it == (i + 1).toByte() })
+            }
+            send(response44(id = "new-response")); send(v6audio("new-response", byteArrayOf(8, 2)))
+            awaitState { engine.inputs.size == 2 }
+            check(engine.inputs.last().contentEquals(byteArrayOf(8, 2)))
+            // Replayed old creation, suppression, completion and audio must not
+            // cancel, flush or fence the newly confirmed turn.
+            send(response44()); send(v6event("hatch.voice.input_suppressed") { put("item_id", "old-input") })
+            send(response44("response.done")); send(v6audio())
+            send(v6audio("new-response", byteArrayOf(9, 3)))
+            awaitState { engine.inputs.size == 3 }
+            check(engine.inputs.last().contentEquals(byteArrayOf(9, 3)))
+            check(received.count { it.string("type") == "response.cancel" } == 1)
+            frame44(advance, value = 19); frame44(advance, 0.0, value = 0)
+            awaitState { received.size == 21 }
+            check(Base64.getDecoder().decode(received[19].string("audio")).all { it == 19.toByte() })
+            check(Base64.getDecoder().decode(received[20].string("audio")).all { it == 0.toByte() })
+        }
+    }
+    v44("new speech boundary does not inherit an unresolved old cancel reservation") {
+        peer44(this) { advance ->
+            send(v6speech("old-input")); send(v6turn("old-input", "old-message"))
+            send(v6event("input_audio_buffer.speech_stopped")); play44(false)
+            repeat(18) { frame44(advance, value = it + 1) }
+            send(v6audio()); awaitState { "downCount=2 " in call.stats() }
+            check(received.isEmpty())
+            // A fresh server speech boundary can also resolve the handoff.
+            send(v6speech("new-input")); send(v6turn("new-input", "new-message"))
+            send(response44(id = "new-response")); send(v6audio("new-response"))
+            awaitState { received.size == 18 && engine.inputs.size == 2 }
+            send(v6event("response.created") {
+                put("item_id", "old-input")
+                put("response", buildJsonObject { put("id", "late-old-response") })
+            })
+            awaitState { received.size == 19 }
+            check(received.last().string("response_id") == "late-old-response")
+            send(v6audio("late-old-response")); send(v6audio("new-response"))
+            awaitState { engine.inputs.size == 3 }
+            check(received.count { it.string("type") == "response.cancel" } == 1)
+        }
+    }
+    v44("late tagged completion releases post-barge PCM without cancelling completed work") {
+        peer44(this) { advance ->
+            send(v6speech("old-input")); send(v6turn("old-input", "old-message"))
+            send(v6event("input_audio_buffer.speech_stopped")); play44(false)
+            repeat(18) { frame44(advance, value = it + 1) }
+            send(v6audio()); awaitState { "downCount=2 " in call.stats() }
+            check(received.isEmpty())
+            send(v6event("response.done") {
+                put("item_id", "old-input")
+                put("response", buildJsonObject { put("id", "private-provider") })
+            })
+            awaitState { received.size == 18 }
+            check(received.all { it.string("type") == "input_audio_buffer.append" })
+            send(response44()); send(v6audio())
+            send(v6speech("new-input")); send(v6turn("new-input", "new-message"))
+            send(response44(id = "new-response")); send(v6audio("new-response"))
+            awaitState { engine.inputs.size == 2 }
+            check(received.none { it.string("type") == "response.cancel" })
+        }
+    }
+    v44("stop completes while waiting for a late interrupted response identity") {
+        peer44(this) { advance ->
+            play44(false); repeat(18) { frame44(advance) }
+            send(v6audio()); awaitState { "downCount=2 " in call.stats() }
+            check(received.isEmpty())
+            call.stop()
         }
     }
     println("PASS: $passed44 v0.44 checks.")
